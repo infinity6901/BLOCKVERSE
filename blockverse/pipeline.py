@@ -47,6 +47,8 @@ def validate_scenes(scenes, duration):
         if type(start) not in (int, float) or type(end) not in (int, float) or start != previous or not start < end <= duration:
             raise ValueError('scenes must be contiguous and cover duration')
         action, camera = scene.get('action'), scene.get('camera')
+        if scene.get('expression', 'neutral') not in ('neutral', 'happy', 'angry', 'shocked', 'sad'):
+            raise ValueError('unsupported expression')
         if action not in ('walk','idle','wave','run') or camera not in ('wide','closeup'):
             raise ValueError('unsupported action or camera')
         result.append(dict(scene, start=start, end=end))
@@ -58,6 +60,7 @@ def validate_scenes(scenes, duration):
 def compile_visual(scenes, duration):
     """Compile the supported action/camera subset into the current renderer format."""
     positions = {'idle': 0, 'walk': 2, 'run': 3, 'wave': 0}
+    scenes = validate_scenes(scenes, duration)
     actors, cameras = [], []
     actor_x = -2
     for scene in scenes:
@@ -72,7 +75,9 @@ def compile_visual(scenes, duration):
     def dedupe(keys):
         return list({k['time']: k for k in keys}.values())
     return {'platforms':[{'position':[0,0,0],'size':[12,0.35,4],'color':'#528c71'}],
-            'actors':[{'keys':dedupe(actors)}], 'camera':{'keys':dedupe(cameras)}}
+            'actors':[{'keys':dedupe(actors), 'actions':[
+                {k: scene[k] for k in ('start','end','action')} | {'type': scene['action'], 'expression': scene.get('expression','neutral')}
+                for scene in scenes]}], 'camera':{'keys':dedupe(cameras)}}
 
 def srt_time(seconds):
     ms = round(seconds * 1000)
