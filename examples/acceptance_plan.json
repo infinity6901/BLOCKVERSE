@@ -1,0 +1,21 @@
+{
+  "title": "The mysterious cube",
+  "narration": "A mysterious cube appeared. Rookie stepped closer, then stood still.",
+  "caption": "The mysterious cube",
+  "scenes": [
+    {
+      "start": 0,
+      "end": 3,
+      "action": "walk",
+      "expression": "curious",
+      "camera": "wide"
+    },
+    {
+      "start": 3,
+      "end": 6,
+      "action": "idle",
+      "expression": "shocked",
+      "camera": "closeup"
+    }
+  ]
+}
