@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def plan(idea, duration, model, endpoint):
     prompt = ("Create a short animated story. Return only JSON with title, narration and "
-              "caption and scenes. Each scene has start, end, action (walk, idle, wave, run), expression, camera (wide or closeup). Cover the entire duration with contiguous scenes. Narration should fit the requested duration. "
+              "caption and scenes. Return a JSON object with keys title, narration, caption, scenes. Each scene has start, end, action (walk, idle, wave, run), expression, camera (wide or closeup). Cover the entire duration with contiguous scenes. Narration should fit the requested duration. "
               "Use no unsupported characters or scene instructions. "
               f"Duration: {duration} seconds. Idea: {idea}")
     payload = json.dumps({"model": model, "prompt": prompt, "stream": False,
@@ -30,7 +30,10 @@ def validate_plan(value):
     for key in ('title', 'narration', 'caption'):
         if not isinstance(value.get(key), str) or not value[key].strip():
             raise ValueError(f'{key} must be non-empty text')
-    return {k: value[k].strip() for k in ('title', 'narration', 'caption')}
+    result = {k: value[k].strip() for k in ('title', 'narration', 'caption')}
+    if 'scenes' in value:
+        result['scenes'] = value['scenes']
+    return result
 
 def validate_scenes(scenes, duration):
     if not isinstance(scenes, list) or not scenes:
