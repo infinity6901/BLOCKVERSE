@@ -1,0 +1,36 @@
+{
+  "title": "The Impossible Jump",
+  "duration": 12,
+  "fps": 24,
+  "resolution": [
+    720,
+    1280
+  ],
+  "beats": [
+    {
+      "start": 0,
+      "end": 2,
+      "action": "spot destination"
+    },
+    {
+      "start": 2,
+      "end": 4,
+      "action": "approach edge"
+    },
+    {
+      "start": 4,
+      "end": 7,
+      "action": "jump"
+    },
+    {
+      "start": 7,
+      "end": 9,
+      "action": "destination drops"
+    },
+    {
+      "start": 9,
+      "end": 12,
+      "action": "fall"
+    }
+  ]
+}
