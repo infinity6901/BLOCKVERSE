@@ -59,13 +59,15 @@ def compile_visual(scenes, duration):
     """Compile the supported action/camera subset into the current renderer format."""
     positions = {'idle': 0, 'walk': 2, 'run': 3, 'wave': 0}
     actors, cameras = [], []
+    actor_x = -2
     for scene in scenes:
         start, end = scene['start'], scene['end']
         distance = positions[scene['action']]
-        for t, x in ((start, -2), (end, -2+distance)):
+        for t, x in ((start, actor_x), (end, actor_x + distance)):
             actors.append({'time':t,'position':[x,0.175,0]})
             cameras.append({'time':t,'position':[0,3,8] if scene['camera']=='closeup' else [0,5,14],
                             'target':[0,0,0]})
+        actor_x += distance
     # Shared scene boundaries use the following shot.
     def dedupe(keys):
         return list({k['time']: k for k in keys}.values())
