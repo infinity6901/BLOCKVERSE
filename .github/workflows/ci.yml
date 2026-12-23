@@ -21,14 +21,21 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m compileall -q blockverse
+      - run: python -m compileall -q blockverse scripts
       - run: python -m unittest discover -s tests -v
       - run: python -m blockverse validate examples/demo.json
-  browser-syntax:
+  browser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - run: python scripts/vendor_three.py
       - run: node --check preview/app.js
+      - run: node --check preview/world.mjs
+      - run: node --test tests/timeline.test.mjs
+      - run: node -e "import('./preview/world.mjs').then(m=>{if(!m.createActor().userData.arm)process.exit(1)})"

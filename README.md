@@ -1,15 +1,30 @@
 # BLOCKVERSE
 
-Local-first block animation factory. Phase 1: runnable deterministic scene planner and browser preview.
+Local-first block animation and short-video factory. Phase 2 introduces a procedural Three.js preview.
 
 ## Quick start
 
+Requires Python 3.11+, Node.js 24+ for JavaScript tests, and a browser with WebGL.
+
 ```sh
+python scripts/vendor_three.py
 python -m blockverse validate examples/demo.json
 python -m blockverse serve
 python -m unittest discover -s tests -v
+node --test tests/timeline.test.mjs
 ```
 
-Open http://127.0.0.1:8000/preview/. Python 3.11+ required. No cloud account or Blender required.
+Open http://127.0.0.1:8000/preview/. The dependency download needs internet once; the downloaded modules can then be used offline.
 
-The initial renderer is 2D canvas, not the planned 3D production renderer. Sculta, Ollama, TTS and FFmpeg are not yet integrated. See docs/ROADMAP.md.
+## Implemented
+
+- SceneScript validation and example.
+- Three.js vertical preview, procedural block character and environment.
+- Modular arm and leg pivots, walk, jump and wave timeline.
+- Python and Node tests, Linux/Windows CI.
+
+## Planned
+
+Sculta GLB assets, camera scripting, Ollama, local TTS and FFmpeg encoding. This is a 3D preview prototype, not a finished AI video generator. The dependency download is version-pinned but not checksum-verified yet. Browser rendering still needs end-to-end verification.
+
+See docs/ROADMAP.md.
