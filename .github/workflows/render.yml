@@ -15,13 +15,23 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/render-requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - run: python -m pip install playwright==1.55.0
+      - run: python -m pip install -r scripts/render-requirements.txt
       - run: python -m playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: python scripts/vendor_three.py
+      - name: Cache Three.js
+        id: three-cache
+        uses: actions/cache@v5
+        with:
+          path: preview/vendor
+          key: three-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/vendor_three.py') }}
+      - name: Install Three.js
+        if: steps.three-cache.outputs.cache-hit != 'true'
+        run: python scripts/vendor_three.py
       - run: python scripts/render_test_short.py
       - uses: actions/upload-artifact@v7
         with:
