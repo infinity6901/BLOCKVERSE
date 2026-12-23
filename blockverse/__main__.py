@@ -1,4 +1,5 @@
 import argparse
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,6 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'generate':
+        from .pipeline import main as generate
+        sys.argv.pop(1)
+        return generate()
     parser = argparse.ArgumentParser(prog='blockverse')
     commands = parser.add_subparsers(dest='command', required=True)
     check = commands.add_parser('validate')
