@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def plan(idea, duration, model, endpoint):
     prompt = ("Create a short animated story. Return only JSON with title, narration and "
-              "caption. Narration should fit the requested duration. "
+              "caption and scenes. Each scene has start, end, action (walk, idle, wave, run), expression, camera (wide or closeup). Cover the entire duration with contiguous scenes. Narration should fit the requested duration. "
               "Use no unsupported characters or scene instructions. "
               f"Duration: {duration} seconds. Idea: {idea}")
     payload = json.dumps({"model": model, "prompt": prompt, "stream": False,
@@ -31,6 +31,43 @@ def validate_plan(value):
         if not isinstance(value.get(key), str) or not value[key].strip():
             raise ValueError(f'{key} must be non-empty text')
     return {k: value[k].strip() for k in ('title', 'narration', 'caption')}
+
+def validate_scenes(scenes, duration):
+    if not isinstance(scenes, list) or not scenes:
+        raise ValueError('scenes must be non-empty')
+    previous = 0
+    result = []
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            raise ValueError('scene must be an object')
+        start, end = scene.get('start'), scene.get('end')
+        if type(start) not in (int, float) or type(end) not in (int, float) or start != previous or not start < end <= duration:
+            raise ValueError('scenes must be contiguous and cover duration')
+        action, camera = scene.get('action'), scene.get('camera')
+        if action not in ('walk','idle','wave','run') or camera not in ('wide','closeup'):
+            raise ValueError('unsupported action or camera')
+        result.append(dict(scene, start=start, end=end))
+        previous = end
+    if previous != duration:
+        raise ValueError('scenes must cover duration')
+    return result
+
+def compile_visual(scenes, duration):
+    """Compile the supported action/camera subset into the current renderer format."""
+    positions = {'idle': 0, 'walk': 2, 'run': 3, 'wave': 0}
+    actors, cameras = [], []
+    for scene in scenes:
+        start, end = scene['start'], scene['end']
+        distance = positions[scene['action']]
+        for t, x in ((start, -2), (end, -2+distance)):
+            actors.append({'time':t,'position':[x,0.175,0]})
+            cameras.append({'time':t,'position':[0,3,8] if scene['camera']=='closeup' else [0,5,14],
+                            'target':[0,0,0]})
+    # Shared scene boundaries use the following shot.
+    def dedupe(keys):
+        return list({k['time']: k for k in keys}.values())
+    return {'platforms':[{'position':[0,0,0],'size':[12,0.35,4],'color':'#528c71'}],
+            'actors':[{'keys':dedupe(actors)}], 'camera':{'keys':dedupe(cameras)}}
 
 def srt_time(seconds):
     ms = round(seconds * 1000)
@@ -58,6 +95,7 @@ def run(args):
     output.parent.mkdir(parents=True, exist_ok=True)
     production = (validate_plan(json.loads(Path(args.plan).read_text(encoding='utf-8')))
                   if args.plan else plan(args.idea, args.duration, args.model, args.ollama))
+    scenes = validate_scenes(production['scenes'], args.duration) if 'scenes' in production else None
     if args.dry_run:
         print(json.dumps(production, ensure_ascii=False, indent=2))
         return
@@ -75,6 +113,9 @@ def run(args):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         silent, voice, subtitles = tmp/'visual.mp4', tmp/'voice.wav', tmp/'captions.srt'
+        if scenes:
+            scene = tmp/'generated_scene.json'
+            scene.write_text(json.dumps(compile_visual(scenes, args.duration)), encoding='utf-8')
         subprocess.run([sys.executable, str(ROOT/'scripts/render_test_short.py'),
                         '--scene', str(scene), '--output', str(silent),
                         '--duration', str(args.duration), '--fps', str(args.fps)], check=True)
