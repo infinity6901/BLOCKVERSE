@@ -10,6 +10,10 @@ jobs:
   render:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [cinematic_escape, two_characters, camera_move]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
@@ -32,10 +36,10 @@ jobs:
       - name: Install Three.js
         if: steps.three-cache.outputs.cache-hit != 'true'
         run: python scripts/vendor_three.py
-      - run: python scripts/render_test_short.py
+      - run: python scripts/render_test_short.py --scene examples/${{ matrix.scene }}.json --output dist/${{ matrix.scene }}.mp4
       - uses: actions/upload-artifact@v7
         with:
-          name: blockverse-test-001
-          path: dist/blockverse-test-001.mp4
+          name: blockverse-${{ matrix.scene }}
+          path: dist/${{ matrix.scene }}.mp4
           if-no-files-found: error
           retention-days: 14
