@@ -2,7 +2,6 @@
 import argparse, json, pathlib, subprocess, tempfile, threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs'),import('/preview/keyframes.mjs')]).then(([T,{createActor},{sampleKeyframes:sample}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);m.position.y+=v.jump||0;}const v=sample(cfg.camera.keys,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
@@ -45,6 +44,7 @@ def validate_scene(scene):
     return scene
 
 def main():
+    from playwright.sync_api import sync_playwright
     p=argparse.ArgumentParser();p.add_argument('--scene',default='examples/cinematic_escape.json');p.add_argument('--output',default='dist/blockverse-test-001.mp4');p.add_argument('--fps',type=int,default=24);p.add_argument('--duration',type=int,default=12);a=p.parse_args()
     if not 1<=a.fps<=60 or not 1<=a.duration<=60: p.error('fps and duration must be 1..60')
     scene=validate_scene(json.loads((ROOT/a.scene).read_text(encoding='utf-8')))
