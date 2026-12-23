@@ -9,12 +9,12 @@ export async function loadCastActor(loader, name, {scale=0.5, base='/assets/cast
   const clips=new Map(gltf.animations.map(c=>[c.name,c]));
   const textures=new Map();
   root.traverse(o=>{if(o.isMesh){o.material=o.material.clone();if(o.material.map) textures.set('neutral',o.material.map);}});
-  return {root,clips,textures,mixer,active:null,expression:'neutral'};
+  return {name,root,clips,textures,mixer,active:null,expression:'neutral'};
 }
 export async function setExpression(actor, loader, name, base='/assets/cast/') {
   if (!EXPRESSIONS.includes(name)) throw new Error('Unknown expression: '+name);
   if (!actor.textures.has(name)) {
-    const texture=await loader.loadAsync(base+actor.root.name.split('_')[0]+'_'+name+'.png');
+    const texture=await loader.loadAsync(base+actor.name+'_'+name+'.png');
     texture.flipY=false; texture.colorSpace=THREE.SRGBColorSpace; texture.magFilter=THREE.NearestFilter; texture.minFilter=THREE.NearestFilter;
     actor.textures.set(name,texture);
   }
