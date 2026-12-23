@@ -1,29 +1,25 @@
-const canvas = document.querySelector('#stage');
-const ctx = canvas.getContext('2d');
-const status = document.querySelector('#status');
-const play = document.querySelector('#play');
-let scene, epoch, frame;
-function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
-function actorAt(actor,t){
- let x=actor.x*360,y=440,action='idle';
- for(const item of actor.actions){
-  if(t>=item.end&&item.type==='walk') x+=55;
-  if(t>=item.start&&t<item.end){action=item.type;const p=(t-item.start)/(item.end-item.start);if(action==='walk')x+=55*p;if(action==='jump')y-=Math.sin(p*Math.PI)*90;break;}
- }
- return {x,y,action};
-}
+import * as THREE from './vendor/three.module.js';
+import {sampleActor} from './timeline.mjs';
+import {createActor,createWorld} from './world.mjs';
+const canvas=document.querySelector('#stage'),status=document.querySelector('#status'),play=document.querySelector('#play');
+let renderer,scene,camera,data,actors=[],epoch,frame;
 function draw(now){
- const t=Math.min((now-epoch)/1000,scene.duration);
- rect(0,0,360,640,'#8ed8fa');rect(0,500,360,140,'#52994d');
- for(const actor of scene.actors){
-  const {x,y,action}=actorAt(actor,t);const swing=action==='wave'?Math.sin(t*12)*12:0;
-  rect(x-24,y-90,48,42,'#e9b98d');rect(x-25,y-48,50,54,'#287bb8');
-  rect(x-25,y+6,20,44,'#38466d');rect(x+5,y+6,20,44,'#38466d');
-  rect(x-40,y-45,15,45,'#e9b98d');rect(x+25,y-45+swing,15,45,'#e9b98d');
-  rect(x-14,y-75,6,6,'#202020');rect(x+8,y-75,6,6,'#202020');
+ const t=Math.min((now-epoch)/1000,data.duration);
+ for(const [spec,rig] of actors){
+  const s=sampleActor(spec,t);rig.position.set(s.x,0,s.z);
+  rig.position.y=s.jump;rig.userData.arm.rotation.z=s.wave;
+  rig.userData.leftLeg.rotation.x=s.stride;rig.userData.rightLeg.rotation.x=-s.stride;
  }
- status.textContent=scene.title+' · '+t.toFixed(1)+'s';
- if(t<scene.duration)frame=requestAnimationFrame(draw);
+ renderer.render(scene,camera);status.textContent=data.title+' · '+t.toFixed(1)+'s';
+ if(t<data.duration)frame=requestAnimationFrame(draw);
 }
 play.addEventListener('click',()=>{cancelAnimationFrame(frame);epoch=performance.now();frame=requestAnimationFrame(draw);});
-try{const response=await fetch('../examples/demo.json');if(!response.ok)throw Error('Scene request failed');scene=await response.json();play.disabled=false;play.click();}catch(error){status.textContent='Could not load scene: '+error.message;}
+try{
+ const response=await fetch('../examples/demo.json');if(!response.ok)throw Error('Scene request failed');data=await response.json();
+ renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setSize(360,640,false);
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x8ed8fa);
+ camera=new THREE.PerspectiveCamera(45,360/640,0.1,100);camera.position.set(0,4,12);camera.lookAt(0,1,0);
+ createWorld(scene);
+ actors=data.actors.map(spec=>{const rig=createActor();scene.add(rig);return [spec,rig];});
+ play.disabled=false;play.click();
+}catch(error){status.textContent='Preview unavailable: '+error.message;}
