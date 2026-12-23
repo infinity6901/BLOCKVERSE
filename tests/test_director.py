@@ -14,3 +14,21 @@ class DirectorTests(unittest.TestCase):
     def test_rejects_unknown_actions(self):
         with self.assertRaises(ValueError):
             validate_scenes([{'start':0,'end':6,'action':'fly','camera':'wide'}],6)
+
+    def test_position_continuity(self):
+        scenes = validate_scenes([
+            {'start':0,'end':2,'action':'walk','camera':'wide'},
+            {'start':2,'end':4,'action':'idle','camera':'closeup'},
+            {'start':4,'end':6,'action':'run','camera':'wide'},
+        ], 6)
+        keys = compile_visual(scenes, 6)['actors'][0]['keys']
+        self.assertEqual([k['time'] for k in keys], [0,2,4,6])
+        self.assertEqual([k['position'][0] for k in keys], [-2,0,0,3])
+
+    def test_idle_does_not_reset_position(self):
+        scenes = validate_scenes([
+            {'start':0,'end':2,'action':'run','camera':'wide'},
+            {'start':2,'end':6,'action':'wave','camera':'wide'},
+        ], 6)
+        keys = compile_visual(scenes, 6)['actors'][0]['keys']
+        self.assertTrue(all(k['position'][0] == 1 for k in keys[1:]))
