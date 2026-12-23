@@ -1,0 +1,80 @@
+"""Local speech synthesis and sample-accurate production timing."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import wave
+
+def wav_info(path):
+    with wave.open(str(path), "rb") as w:
+        frames, rate = w.getnframes(), w.getframerate()
+        if frames <= 0 or rate <= 0:
+            raise ValueError(f"Empty or invalid WAV: {path}")
+        return frames, rate, w.getnchannels()
+
+def synthesize(segments, directory, piper, voices):
+    """Synthesize each ordered segment and derive timestamps from actual WAV samples."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    if not segments:
+        raise ValueError("No speech segments")
+    cursor = 0
+    manifest = []
+    for i, segment in enumerate(segments):
+        text = segment["text"].strip()
+        if not text:
+            raise ValueError("Empty speech segment")
+        speaker = segment.get("speaker", "narrator")
+        model = Path(voices[speaker]).resolve()
+        if not model.is_file():
+            raise FileNotFoundError(model)
+        pause = segment.get("pause_after_ms", 0)
+        if type(pause) is not int or not 0 <= pause <= 5000:
+            raise ValueError("pause_after_ms must be 0..5000")
+        key = hashlib.sha256((text + "\0" + str(model)).encode() + model.read_bytes()).hexdigest()[:24]
+        wav = directory / (key + ".wav")
+        if not wav.exists():
+            temp = wav.with_suffix(".tmp.wav")
+            try:
+                subprocess.run([piper, "--model", str(model), "--output_file", str(temp)],
+                               input=text, text=True, encoding="utf-8", check=True)
+                wav_info(temp)
+                temp.replace(wav)
+            finally:
+                temp.unlink(missing_ok=True)
+        frames, rate, channels = wav_info(wav)
+        length = round(frames * 1000 / rate)
+        end = cursor + length
+        manifest.append({"id": segment.get("id", f"line_{i+1:03}"),
+                         "beat_id": segment.get("beat_id"), "speaker": speaker,
+                         "text": text, "path": str(wav), "start_ms": cursor,
+                         "end_ms": end, "pause_after_ms": pause,
+                         "sample_rate": rate, "samples": frames, "channels": channels})
+        cursor = end + pause
+    return {"version": "1.0", "segments": manifest, "duration_ms": cursor}
+
+def mix(manifest, output, ffmpeg="ffmpeg"):
+    """Delay and sum speech segments on the authoritative timeline."""
+    segments = manifest["segments"]
+    if not segments:
+        raise ValueError("No audio to mix")
+    cmd = [ffmpeg, "-y", "-loglevel", "error"]
+    for s in segments:
+        cmd += ["-i", s["path"]]
+    filters = [f"[{i}:a]aresample=48000,adelay={s['start_ms']}|{s['start_ms']}[a{i}]"
+               for i,s in enumerate(segments)]
+    inputs = "".join(f"[a{i}]" for i in range(len(segments)))
+    filters.append(f"{inputs}amix=inputs={len(segments)}:duration=longest:normalize=0,"
+                   "apad,atrim=0:{:.3f}[out]".format(manifest["duration_ms"]/1000))
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = output.with_suffix(".tmp.wav")
+    try:
+        subprocess.run(cmd + ["-filter_complex", ";".join(filters), "-map", "[out]",
+                              "-ac", "2", "-ar", "48000", str(temp)], check=True)
+        wav_info(temp)
+        temp.replace(output)
+    finally:
+        temp.unlink(missing_ok=True)
+    return str(output)
