@@ -5,7 +5,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs')]).then(([T,{createActor}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nfunction sample(keys,t){if(t<=keys[0].time)return keys[0];for(let i=1;i<keys.length;i++){const b=keys[i],a=keys[i-1];if(t<=b.time){const p=(t-a.time)/(b.time-a.time);return {position:a.position.map((v,j)=>v+(b.position[j]-v)*p),jump:Math.sin(Math.PI*p)*(a.jump||0),target:a.target?.map((v,j)=>v+(b.target[j]-v)*p)};}}return keys.at(-1);}\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);m.position.y+=v.jump||0;}const v=sample(cfg.camera,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
+HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs')]).then(([T,{createActor}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nfunction sample(keys,t){if(t<=keys[0].time)return keys[0];for(let i=1;i<keys.length;i++){const b=keys[i],a=keys[i-1];if(t<=b.time){const p=(t-a.time)/(b.time-a.time);return {position:a.position.map((v,j)=>v+(b.position[j]-v)*p),jump:Math.sin(Math.PI*p)*(a.jump||0),target:a.target?.map((v,j)=>v+(b.target[j]-v)*p)};}}return keys.at(-1);}\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);m.position.y+=v.jump||0;}const v=sample(cfg.camera.keys,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
 
 class RenderHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -19,10 +19,35 @@ class RenderHandler(SimpleHTTPRequestHandler):
         else:
             super().do_GET()
 
+def validate_scene(scene):
+    def keys(value, name, camera=False):
+        if not isinstance(value, list) or not value:
+            raise ValueError(f'{name}: non-empty keys required')
+        previous = -1
+        for key in value:
+            if not isinstance(key, dict):
+                raise ValueError(f'{name}: key must be an object')
+            t = key.get('time')
+            if type(t) not in (int, float) or not previous < t <= 60:
+                raise ValueError(f'{name}: key times must strictly increase within 0..60')
+            previous = t
+            for field in (('position', 'target') if camera else ('position',)):
+                v = key.get(field)
+                if not isinstance(v, list) or len(v) != 3 or any(type(x) not in (int, float) or not -1000 < x < 1000 for x in v):
+                    raise ValueError(f'{name}: invalid {field}')
+    if not isinstance(scene, dict) or not isinstance(scene.get('actors'), list) or not scene['actors']:
+        raise ValueError('actors required')
+    for i, actor in enumerate(scene['actors']):
+        keys(actor.get('keys'), f'actor {i}')
+    keys(scene.get('camera', {}).get('keys'), 'camera', True)
+    if not isinstance(scene.get('platforms'), list):
+        raise ValueError('platforms must be a list')
+    return scene
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--scene',default='examples/cinematic_escape.json');p.add_argument('--output',default='dist/blockverse-test-001.mp4');p.add_argument('--fps',type=int,default=24);p.add_argument('--duration',type=int,default=12);a=p.parse_args()
     if not 1<=a.fps<=60 or not 1<=a.duration<=60: p.error('fps and duration must be 1..60')
-    scene=json.loads((ROOT/a.scene).read_text(encoding='utf-8'))
+    scene=validate_scene(json.loads((ROOT/a.scene).read_text(encoding='utf-8')))
     out=(ROOT/a.output).resolve();out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         handler=partial(RenderHandler,directory=str(ROOT))
@@ -31,7 +56,7 @@ def main():
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--no-sandbox'])
+                browser=pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--enable-unsafe-swiftshader','--no-sandbox'])
                 page=browser.new_page(viewport={'width':720,'height':1280},device_scale_factor=1)
                 page.on('console',lambda msg: print(f'Browser {msg.type}: {msg.text}') if msg.type in ('warning','error') else None)
                 page.on('pageerror',lambda err: print(f'Browser page error: {err}'))
