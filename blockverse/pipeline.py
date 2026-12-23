@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from .audio import synthesize, mix
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,8 @@ def validate_plan(value):
     result = {k: value[k].strip() for k in ('title', 'narration', 'caption')}
     if 'scenes' in value:
         result['scenes'] = value['scenes']
+    if 'segments' in value:
+        result['segments'] = value['segments']
     return result
 
 def validate_scenes(scenes, duration):
@@ -86,6 +89,25 @@ def srt_time(seconds):
     s, ms = divmod(ms, 1000)
     return f'{h:02}:{m:02}:{s:02},{ms:03}'
 
+def write_audio_subtitles(manifest, path):
+    lines = []
+    index = 0
+    for segment in manifest["segments"]:
+        words = segment["text"].split()
+        groups = [words[i:i+4] for i in range(0, len(words), 4)]
+        start, end = segment["start_ms"], segment["end_ms"]
+        weights = [sum(len(w) for w in group) for group in groups]
+        total = sum(weights)
+        elapsed = 0
+        for group, weight in zip(groups, weights):
+            a = start + (end-start)*elapsed/total
+            elapsed += weight
+            b = start + (end-start)*elapsed/total
+            index += 1
+            safe = ' '.join(group).replace('-->', '→')
+            lines.append(f'{index}\n{srt_time(a/1000)} --> {srt_time(b/1000)}\n{safe}\n')
+    path.write_text('\n'.join(lines), encoding='utf-8')
+
 def write_subtitles(text, duration, path):
     words = text.replace('\n', ' ').split()
     groups = [words[i:i+7] for i in range(0, len(words), 7)]
@@ -123,20 +145,30 @@ def run(args):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         silent, voice, subtitles = tmp/'visual.mp4', tmp/'voice.wav', tmp/'captions.srt'
+        segments = production.get('segments') or [{'text':production['narration'],'speaker':'narrator'}]
+        voices = {s.get('speaker','narrator'):voice_model for s in segments}
+        audio = synthesize(segments, tmp/'segments', args.piper, voices)
+        if audio['duration_ms'] > args.duration*1000:
+            raise ValueError('Measured speech exceeds requested duration; shorten script')
+        mix(audio, voice)
+        write_audio_subtitles(audio, subtitles)
+        if scenes:
+            measured = audio['duration_ms']/1000
+            if measured <= 0:
+                raise ValueError('Measured speech duration is zero')
+            scenes = [dict(s, start=s['start']*measured/args.duration,
+                           end=s['end']*measured/args.duration) for s in scenes]
+            scenes[-1]['end'] = args.duration
+            for i in range(len(scenes)-1):
+                scenes[i+1]['start'] = scenes[i]['end']
+            scene = tmp/'generated_scene.json'
+            scene.write_text(json.dumps(compile_visual(scenes, args.duration)), encoding='utf-8')
         if scenes:
             scene = tmp/'generated_scene.json'
             scene.write_text(json.dumps(compile_visual(scenes, args.duration)), encoding='utf-8')
         subprocess.run([sys.executable, str(ROOT/'scripts/render_test_short.py'),
                         '--scene', str(scene), '--output', str(silent),
                         '--duration', str(args.duration), '--fps', str(args.fps)], check=True)
-        subprocess.run([args.piper, '--model', str(voice_model), '--output_file', str(voice)],
-                       input=production['narration'], text=True, encoding='utf-8', check=True)
-        voice_duration = float(subprocess.check_output([
-            'ffprobe','-v','error','-show_entries','format=duration','-of',
-            'default=noprint_wrappers=1:nokey=1',str(voice)], text=True))
-        if voice_duration > args.duration:
-            raise ValueError(f'Narration ({voice_duration:.1f}s) exceeds video duration; shorten it or increase duration')
-        write_subtitles(production['narration'], voice_duration, subtitles)
         # Keep the subtitle filename fixed and run FFmpeg from its parent directory.
         staged = tmp/'finished.mp4'
         subprocess.run(['ffmpeg','-y','-loglevel','error','-i',str(silent),'-i',str(voice),
