@@ -5,34 +5,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HTML = """<!doctype html><meta charset="utf-8"><script type="module">
-Promise.all([import('/preview/vendor/three.module.js'), import('/preview/world.mjs')]).then(([T,{createActor}])=>{
-const scene=new T.Scene();scene.background=new T.Color(0x17233b);
-scene.add(new T.HemisphereLight(0xffffff,0x405070,2));
-const sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);
-const box=(x,y,z,c)=>new T.Mesh(new T.BoxGeometry(x,y,z),new T.MeshStandardMaterial({color:c}));
-const platform=(x,y)=>{const m=box(3,.35,3,0x528c71);m.position.set(x,y,0);scene.add(m);return m;};
-platform(-2,0);const target=platform(2,0);
-const actor=createActor();actor.position.set(-2,.175,0);scene.add(actor);
-const camera=new T.PerspectiveCamera(38,720/1280,.1,100);camera.position.set(0,5,14);camera.lookAt(0,0,0);
-const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);
-window.renderFrame=(t)=>{
-let x=-2,y=.175,fall=0;
-if(t>=2&&t<4)x=-2+(t-2)*.45;
-if(t>=4&&t<7){const p=(t-4)/3;x=-1.1+3.1*p;y+=3*Math.sin(Math.PI*p);}
-if(t>=7){x=2;fall=Math.min(12,Math.pow(t-7,2)*1.2);y-=fall;}
-target.position.y=t<7?0:-Math.min(12,Math.pow(t-7,2)*2);
-actor.position.set(x,y,0);actor.rotation.z=t>=7?Math.min(2,(t-7)*1.5):0;
-camera.position.y=5-fall*.65;camera.lookAt(0,-fall*.65,0);renderer.render(scene,camera);
-};window.renderFrame(0);window.ready=true;
-}).catch(e=>{window.renderError=String(e);console.error(e);});
-</script>"""
+HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs')]).then(([T,{createActor}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nfunction sample(keys,t){if(t<=keys[0].time)return keys[0];for(let i=1;i<keys.length;i++){const b=keys[i],a=keys[i-1];if(t<=b.time){const p=(t-a.time)/(b.time-a.time);return {position:a.position.map((v,j)=>v+(b.position[j]-v)*p),jump:Math.sin(Math.PI*p)*(a.jump||0),target:a.target?.map((v,j)=>v+(b.target[j]-v)*p)};}}return keys.at(-1);}\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);m.position.y+=v.jump||0;}const v=sample(cfg.camera,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
 
 class RenderHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.split('?')[0] == '/':
-            data = HTML.encode('utf-8')
+            data = HTML.replace('SCENE_DATA', json.dumps(self.server.scene).replace('<', '\\u003c')).encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
@@ -42,12 +20,14 @@ class RenderHandler(SimpleHTTPRequestHandler):
             super().do_GET()
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--output',default='dist/blockverse-test-001.mp4');p.add_argument('--fps',type=int,default=24);p.add_argument('--duration',type=int,default=12);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--scene',default='examples/cinematic_escape.json');p.add_argument('--output',default='dist/blockverse-test-001.mp4');p.add_argument('--fps',type=int,default=24);p.add_argument('--duration',type=int,default=12);a=p.parse_args()
     if not 1<=a.fps<=60 or not 1<=a.duration<=60: p.error('fps and duration must be 1..60')
+    scene=json.loads((ROOT/a.scene).read_text(encoding='utf-8'))
     out=(ROOT/a.output).resolve();out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         handler=partial(RenderHandler,directory=str(ROOT))
         server=ThreadingHTTPServer(('127.0.0.1',0),handler)
+        server.scene=scene
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as pw:
