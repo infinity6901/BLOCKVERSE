@@ -34,7 +34,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - run: python scripts/vendor_three.py
+      - name: Cache Three.js
+        id: three-cache
+        uses: actions/cache@v5
+        with:
+          path: preview/vendor
+          key: three-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/vendor_three.py') }}
+      - name: Install Three.js
+        if: steps.three-cache.outputs.cache-hit != 'true'
+        run: python scripts/vendor_three.py
       - run: node --check preview/app.js
       - run: node --check preview/world.mjs
       - run: node --test tests/timeline.test.mjs
