@@ -4,7 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs'),import('/preview/keyframes.mjs')]).then(([T,{createActor},{sampleKeyframes:sample}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);m.position.y+=v.jump||0;}const v=sample(cfg.camera.keys,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
+HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs'),import('/preview/keyframes.mjs')]).then(([T,{createActor},{sampleKeyframes:sample,samplePerformance}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);const perf=samplePerformance(a.actions,t);m.position.y+=(v.jump||0)+perf.bounce;m.userData.arm.rotation.z=perf.wave;m.userData.leftLeg.rotation.x=perf.stride;m.userData.rightLeg.rotation.x=-perf.stride;}const v=sample(cfg.camera.keys,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
 
 class RenderHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -38,6 +38,14 @@ def validate_scene(scene):
         raise ValueError('actors required')
     for i, actor in enumerate(scene['actors']):
         keys(actor.get('keys'), f'actor {i}')
+        previous = 0
+        for cue in actor.get('actions', []):
+            start, end = cue.get('start'), cue.get('end')
+            if type(start) not in (int,float) or type(end) not in (int,float) or not 0 <= start < end <= 60 or start < previous:
+                raise ValueError(f'actor {i}: invalid action timing')
+            if cue.get('type') not in ('walk','run','wave','idle') or cue.get('expression','neutral') not in ('neutral','happy','angry','shocked','sad'):
+                raise ValueError(f'actor {i}: unsupported performance cue')
+            previous = end
     keys(scene.get('camera', {}).get('keys'), 'camera', True)
     if not isinstance(scene.get('platforms'), list):
         raise ValueError('platforms must be a list')
