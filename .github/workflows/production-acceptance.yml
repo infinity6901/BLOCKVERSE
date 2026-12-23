@@ -1,0 +1,56 @@
+name: Full production acceptance
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'blockverse/pipeline.py'
+      - 'scripts/render_test_short.py'
+      - 'examples/acceptance_plan.json'
+      - '.github/workflows/production-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  short:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r scripts/render-requirements.txt piper-tts
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - run: python scripts/vendor_three.py
+      - name: Download test voice and config
+        run: |
+          mkdir -p voices
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
+          curl -fLsS --retry 3 "$base/en_US-lessac-medium.onnx" -o voices/test.onnx
+          curl -fLsS --retry 3 "$base/en_US-lessac-medium.onnx.json" -o voices/test.onnx.json
+      - name: Produce narrated short
+        run: python -m blockverse generate --plan examples/acceptance_plan.json --duration 6 --voice-model voices/test.onnx --output dist/acceptance.mp4
+      - name: Verify streams and duration
+        run: |
+          ffprobe -v error -show_entries stream=codec_type -show_entries format=duration -of json dist/acceptance.mp4 > dist/probe.json
+          python - <<'PY'
+          import json
+          p=json.load(open('dist/probe.json'))
+          assert {s['codec_type'] for s in p['streams']} >= {'audio','video'}
+          assert abs(float(p['format']['duration'])-6)<0.25
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blockverse-production-acceptance
+          path: |
+            dist/acceptance.mp4
+            dist/probe.json
+          if-no-files-found: warn
