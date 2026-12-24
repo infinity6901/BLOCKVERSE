@@ -75,11 +75,13 @@ def srt_time(seconds):
     return f'{h:02}:{m:02}:{s:02},{ms:03}'
 
 def caption_cues(manifest):
-    """Split each measured segment into cues of up to 4 words, weighted by characters."""
+    """Split each segment into evenly sized cues of up to 4 words, weighted by characters."""
     cues = []
     for segment in manifest["segments"]:
         words = segment["text"].split()
-        groups = [words[i:i+4] for i in range(0, len(words), 4)]
+        count = -(-len(words) // 4)
+        groups = [words[-(-i * len(words) // count):-(-(i + 1) * len(words) // count)]
+                  for i in range(count)]
         start, end = segment["start_ms"], segment["end_ms"]
         weights = [sum(len(w) for w in group) for group in groups]
         total = sum(weights)
@@ -112,7 +114,8 @@ def check_tools(args):
     for tool in (args.piper, 'ffmpeg', 'ffprobe'):
         if shutil.which(tool) is None:
             raise FileNotFoundError(f'Required executable not found: {tool}')
-    for model in [args.voice_model] + [item.split('=', 1)[-1] for item in args.voice]:
+    for model in [args.voice_model, args.male_voice, args.female_voice] + [
+            item.split('=', 1)[-1] for item in args.voice]:
         if model and not Path(model).is_file():
             raise FileNotFoundError(f'Voice model not found: {Path(model).resolve()} '
                                     '(download it with python -m piper.download_voices)')
@@ -155,7 +158,10 @@ def run_plan(plan_data, args, revise=None):
             speakers = {beat.speaker for beat in parsed.beats}
             if revise is None and set(overrides) - speakers:
                 raise ValueError('--voice names a speaker that is not in the plan')
-            voices = {speaker: overrides.get(speaker, args.voice_model) for speaker in speakers}
+            gendered = {'male': args.male_voice, 'female': args.female_voice}
+            cast_voices = {m.id: gendered.get(m.voice) for m in parsed.cast}
+            voices = {speaker: overrides.get(speaker) or cast_voices.get(speaker) or args.voice_model
+                      for speaker in speakers}
             if not all(voices.values()):
                 raise ValueError('--voice-model, or --voice for every speaker, is required')
             check_tools(args)
@@ -252,7 +258,9 @@ def main():
     p.add_argument('--model', default='qwen2.5:3b')
     p.add_argument('--ollama', default='http://127.0.0.1:11434')
     p.add_argument('--piper', default='piper')
-    p.add_argument('--voice-model')
+    p.add_argument('--voice-model', help='narrator and default voice')
+    p.add_argument('--male-voice', help='voice for male cast members')
+    p.add_argument('--female-voice', help='voice for female cast members')
     p.add_argument('--voice', action='append', default=[], metavar='SPEAKER=MODEL',
                    help='voice for one speaker of a cast-and-beats plan (repeatable)')
     p.add_argument('--output', default='dist/short.mp4')

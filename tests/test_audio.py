@@ -4,9 +4,14 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 from blockverse.audio import synthesize, mix
-from blockverse.pipeline import write_audio_subtitles
+from blockverse.pipeline import write_audio_subtitles, caption_cues
 
 class AudioTests(unittest.TestCase):
+    def test_captions_leave_no_orphan_word(self):
+        text = "It's full of tiny lights."
+        cues = caption_cues({'segments': [{'text': text, 'start_ms': 0, 'end_ms': 1000}]})
+        self.assertEqual([c['text'] for c in cues], ["It's full of", 'tiny lights.'])
+
     def test_exact_timing_and_captions(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

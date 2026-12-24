@@ -12,16 +12,22 @@ WORDS_PER_SECOND = 2.3  # planning estimate only; speech is measured afterwards
 SYSTEM = """You write very short vertical videos acted by block characters.
 Return one JSON object matching the schema.
 Rules:
-- 1 to 3 cast members with short lowercase ids. "narrator" is off-screen and never in the cast.
+- 1 to 3 cast members with short lowercase ids and a voice that suits the name. "narrator" is off-screen and never in the cast.
 - Every beat has one spoken line of plain English: no stage directions, no emoji.
 - The first line is a hook of at most 10 words.
-- The last beat is the payoff and its emotion is not neutral.
+- The last beat is the payoff: a character's punchline or reaction, emotion not neutral. Never write "The end".
+- The emotion must match what the line says.
+- action is usually idle. Use wave only to greet, jump only for excitement, at most twice each.
+- If the idea involves a glowing or magic cube, set prop to glowing_cube and use action open on
+  the beat where it is opened. Otherwise prop is none.
 - Start wide, use medium for actions and close_up for reactions.
 Example:
-{"title":"The last cookie","cast":[{"id":"sam"},{"id":"nia"}],"beats":[
-{"shot_type":"wide","speaker":"narrator","line":"There was only one cookie left.","emotion":"neutral","action":"idle","pause_after_ms":200},
-{"shot_type":"medium","speaker":"sam","line":"I saw it first!","emotion":"angry","action":"jump","pause_after_ms":200},
-{"shot_type":"close_up","speaker":"nia","line":"Then why am I already eating it?","emotion":"happy","action":"wave","pause_after_ms":500}]}"""
+{"title":"The mystery box","prop":"glowing_cube","cast":[{"id":"sam","voice":"male"},{"id":"nia","voice":"female"}],"beats":[
+{"shot_type":"wide","speaker":"narrator","line":"That box was not there yesterday.","emotion":"neutral","action":"idle","pause_after_ms":200},
+{"shot_type":"medium","speaker":"sam","line":"Finders keepers!","emotion":"happy","action":"jump","pause_after_ms":200},
+{"shot_type":"close_up","speaker":"nia","line":"Sam, it is humming.","emotion":"shocked","action":"idle","pause_after_ms":300},
+{"shot_type":"medium","speaker":"sam","line":"Only one way to find out.","emotion":"happy","action":"open","pause_after_ms":500},
+{"shot_type":"close_up","speaker":"nia","line":"Why does it know my name?","emotion":"shocked","action":"idle","pause_after_ms":500}]}"""
 
 
 class DirectorError(RuntimeError):
@@ -31,11 +37,14 @@ class DirectorError(RuntimeError):
 def response_schema():
     """Schema sent to Ollama: every offered field required, code-owned fields removed."""
     schema = ProductionPlan.model_json_schema()
+    schema['required'] = list(schema['properties'])
     hidden = {'CastMember': ('color',), 'Beat': ('environment', 'target')}
     for name, definition in schema['$defs'].items():
         for field in hidden.get(name, ()):
             definition['properties'].pop(field, None)
         definition['required'] = list(definition['properties'])
+        if name == 'CastMember':
+            definition['properties']['voice'] = {'type': 'string', 'enum': ['male', 'female']}
         for prop in definition['properties'].values():
             prop.pop('pattern', None)  # not all Ollama versions can compile regexes
     return schema
@@ -56,7 +65,24 @@ def parse_plan(text):
         raise ValueError('the first line must be a hook of at most 10 words')
     if plan.beats[-1].emotion == 'neutral':
         raise ValueError('the last beat is the payoff; its emotion must not be neutral')
+    last = plan.beats[-1]
+    if last.speaker == 'narrator' or 'the end' in last.line.lower():
+        raise ValueError('end on a character punchline or reaction, not the narrator or "The end"')
+    calm_repeats(plan.beats)
     return plan
+
+
+def calm_repeats(beats):
+    """Small models repeat one gesture; cheaper to drop repeats here than to retry."""
+    previous, used = 'idle', {'wave': 0, 'jump': 0}
+    for beat in beats:
+        action = beat.action
+        if action in used:
+            if action == previous or used[action] >= 2:
+                beat.action = 'idle'
+            else:
+                used[action] += 1
+        previous = action
 
 
 def post_json(url, payload, timeout=300):

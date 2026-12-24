@@ -1,6 +1,6 @@
 /** Deterministic render runtime: every frame is a pure function of its time in ms. */
 import * as T from './vendor/three.module.js';
-import {createActor, createWorld, applyExpression} from './world.mjs';
+import {createActor, createWorld, createClouds, createGlowingCube, applyExpression} from './world.mjs';
 import {sampleManifest} from './manifest.mjs';
 import {sampleKeyframes, samplePerformance} from './keyframes.mjs';
 import {cueAt, drawCaption} from './overlay.mjs';
@@ -9,18 +9,27 @@ import {chooseEncoder, encodeFrames} from './encoder.mjs';
 function manifestScene(cfg, scene, camera) {
   scene.background = new T.Color(0x8ed8fa);
   createWorld(scene);
-  const rigs = cfg.characters.map(c => { const rig = createActor(c.color); scene.add(rig); return rig; });
+  const drift = createClouds(scene);
+  const cube = cfg.prop === 'glowing_cube' ? createGlowingCube(scene) : null;
+  const hair = [0x4a2f1d, 0x1d1a1a, 0xc98a2e];
+  const rigs = cfg.characters.map((c, i) => {
+    const rig = createActor(c.color, {hair: hair[i % 3], long: c.voice === 'female'});
+    scene.add(rig);
+    return rig;
+  });
   return ms => {
     const state = sampleManifest(cfg, ms);
     state.characters.forEach((c, i) => {
       const rig = rigs[i];
       rig.position.set(...c.position);
       rig.position.y += c.breathe;
-      applyExpression(rig, c.expression);
-      if (c.blink) rig.userData.eyes.forEach(eye => { eye.scale.y = .15; });
-      rig.userData.mouth.scale.y = [1, 2.2, 3.8][c.mouth];
+      rig.rotation.y = c.yaw;
+      rig.userData.head.rotation.y = c.headYaw;
+      applyExpression(rig, c.expression, c.mouth, c.blink);
       rig.userData.arm.rotation.z = c.wave;
     });
+    drift(ms);
+    cube?.(ms, cfg.prop_open_ms, cfg.prop_position);
     camera.position.set(...state.camera.position);
     camera.lookAt(...state.camera.target);
   };
@@ -91,7 +100,7 @@ async function start() {
     const video = await encodeFrames(canvas, config, frames, i => window.renderAtTime(i * 1000 / fps));
     const response = await fetch('/video', {method: 'POST', body: video});
     if (!response.ok) throw new Error('Video upload failed');
-    return {gpu, encoder: config.hardwareAcceleration};
+    return {gpu, encoder: config.hardwareAcceleration, draw_calls: renderer.info.render.calls};
   };
   window.ready = true;
 }

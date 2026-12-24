@@ -40,10 +40,15 @@ jobs:
           base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
           curl -fLsS --retry 3 "$base/en_US-lessac-medium.onnx" -o voices/test.onnx
           curl -fLsS --retry 3 "$base/en_US-lessac-medium.onnx.json" -o voices/test.onnx.json
+          root=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US
+          curl -fLsS --retry 3 "$root/ryan/medium/en_US-ryan-medium.onnx" -o voices/male.onnx
+          curl -fLsS --retry 3 "$root/ryan/medium/en_US-ryan-medium.onnx.json" -o voices/male.onnx.json
+          curl -fLsS --retry 3 "$root/amy/medium/en_US-amy-medium.onnx" -o voices/female.onnx
+          curl -fLsS --retry 3 "$root/amy/medium/en_US-amy-medium.onnx.json" -o voices/female.onnx.json
       - name: Produce narrated short
         run: python -m blockverse generate --plan examples/acceptance_plan.json --duration 6 --voice-model voices/test.onnx --output dist/acceptance.mp4
       - name: Produce dialogue short from a cast-and-beats plan
-        run: python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/test.onnx --output dist/dialogue.mp4
+        run: python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/test.onnx --male-voice voices/male.onnx --female-voice voices/female.onnx --output dist/dialogue.mp4
       - name: Verify streams and duration
         run: |
           ffprobe -v error -show_entries stream=codec_type -show_entries format=duration -of json dist/acceptance.mp4 > dist/probe.json

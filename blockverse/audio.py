@@ -89,12 +89,28 @@ def mix(manifest, output, ffmpeg="ffmpeg"):
                    "apad,atrim=0:{:.3f}[out]".format(manifest["duration_ms"]/1000))
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    raw = output.with_suffix(".raw.wav")
     temp = output.with_suffix(".tmp.wav")
     try:
         subprocess.run(cmd + ["-filter_complex", ";".join(filters), "-map", "[out]",
-                              "-ac", "2", "-ar", "48000", str(temp)], check=True)
+                              "-ac", "2", "-ar", "48000", str(raw)], check=True)
+        normalize(raw, temp, ffmpeg)
         wav_info(temp)
         temp.replace(output)
     finally:
+        raw.unlink(missing_ok=True)
         temp.unlink(missing_ok=True)
     return str(output)
+
+def normalize(source, output, ffmpeg="ffmpeg", target="I=-14:TP=-1.5:LRA=11"):
+    """Two-pass EBU R128 loudness normalisation."""
+    first = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(source), "-af",
+                            f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+                           check=True, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace").stderr
+    m = json.loads(first[first.rindex("{"):first.rindex("}") + 1])
+    second = (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}"
+              f":measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}"
+              f":offset={m['target_offset']}:linear=true")
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(source), "-af", second,
+                    "-ar", "48000", str(output)], check=True)

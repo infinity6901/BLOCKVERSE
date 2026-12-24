@@ -38,7 +38,8 @@ class CompilerTests(unittest.TestCase):
     def test_close_up_is_nearer_than_wide(self):
         value = plan()
         scene = compile_scene(value, audio_for(value), [[]] * len(value['beats']))
-        distance = {b['shot_type']: s['position'][2] for b, s in zip(value['beats'], scene['shots'])}
+        distance = {b['shot_type']: s['position'][2] for b, s in zip(value['beats'], scene['shots'])
+                    if b.get('action') != 'open'}
         self.assertLess(distance['close_up'], distance['medium'])
         self.assertLess(distance['medium'], distance['wide'])
 
@@ -58,6 +59,14 @@ class CompilerTests(unittest.TestCase):
         value['beats'][0]['line'] = 'Changed.'
         with self.assertRaisesRegex(ValueError, 'does not match'):
             compile_scene(value, audio, [[]] * len(value['beats']))
+
+    def test_prop_opens_on_its_beat(self):
+        value = plan()
+        scene = compile_scene(value, audio_for(value), [[]] * len(value['beats']))
+        self.assertEqual(scene['prop_open_ms'], 3000)
+        value['prop'] = 'none'
+        with self.assertRaisesRegex(ValueError, 'needs a prop'):
+            ProductionPlan.model_validate(value)
 
     def test_envelope_follows_loudness(self):
         with TemporaryDirectory() as d:

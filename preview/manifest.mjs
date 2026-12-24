@@ -5,11 +5,17 @@ export function sampleManifest(manifest, ms) {
   const beat = find(manifest.beats, ms);
   const t = (ms - beat.start_ms) / 1000;
   const speaking = ms >= beat.start_ms && ms < beat.speech_end_ms;
+  const speaker = manifest.characters.find(c => c.id === beat.speaker);
   const characters = manifest.characters.map((c, index) => {
     const active = c.id === beat.speaker;
     const phase = ms / 1000 + index * 1.3 + (manifest.seed % 10) * .1;
     const talking = active && speaking;
+    // Everyone angles 20 degrees inwards; listeners also turn their head to the speaker.
+    const x = c.position[0];
+    const look = speaker && !active ? Math.sign(speaker.position[0] - x) * .35 * Math.min(1, t * 4) : 0;
     return {
+      yaw: -Math.sign(x) * .35,
+      headYaw: look,
       position: [c.position[0],
         c.position[1] + (active && beat.action === 'jump' && t < .6 ? Math.sin(Math.PI * t / .6) * .7 : 0),
         c.position[2]],

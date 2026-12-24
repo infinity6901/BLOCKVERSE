@@ -41,6 +41,19 @@ class OllamaTests(unittest.TestCase):
         plan = direct('cube', 15, 'm', 'http://x', post=FakeOllama(json.dumps(value)))
         self.assertEqual(plan['cast'][0]['id'], 'alex')
 
+    def test_rejects_the_end_and_calms_repeats(self):
+        value = json.loads(good())
+        for beat in value['beats'][1:]:
+            beat['action'] = 'wave'
+        value['beats'][-1]['line'] = 'The end.'
+        fixed = json.loads(good())
+        for beat in fixed['beats'][1:]:
+            beat['action'] = 'wave'
+        fake = FakeOllama(json.dumps(value), json.dumps(fixed))
+        plan = direct('cube', 15, 'm', 'http://x', post=fake)
+        self.assertEqual([b['action'] for b in plan['beats']], ['idle', 'wave', 'idle', 'idle'])
+        self.assertIn('punchline', fake.calls[1][1]['messages'][-1]['content'])
+
     def test_schema_hides_code_owned_fields(self):
         beat = response_schema()['$defs']['Beat']
         self.assertNotIn('target', beat['properties'])

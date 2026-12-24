@@ -43,7 +43,11 @@ def compile_scene(plan, audio, envelopes, *, fps=30, width=720, height=1280, see
     ends = starts[1:] + [audio.duration_ms]
     shots, beats = [], []
     for beat, segment, mouth, end in zip(plan.beats, audio.segments, envelopes, ends):
-        position, target = shot_camera(beat.shot_type, positions.get(beat.speaker), marks, width / height)
+        # A raised arm does not fit a close-up.
+        shot_type = 'medium' if beat.action == 'wave' and beat.shot_type == 'close_up' else beat.shot_type
+        if beat.action == 'open':  # the audience must see the prop open
+            shot_type = 'wide'
+        position, target = shot_camera(shot_type, positions.get(beat.speaker), marks, width / height)
         shots.append({'start_ms': segment.start_ms, 'end_ms': end,
                       'position': position, 'target': target})
         beats.append({'start_ms': segment.start_ms, 'end_ms': end, 'speech_end_ms': segment.end_ms,
@@ -52,7 +56,12 @@ def compile_scene(plan, audio, envelopes, *, fps=30, width=720, height=1280, see
     return SceneManifest.model_validate({
         'version': '2.0', 'duration_ms': audio.duration_ms, 'fps': fps, 'width': width,
         'height': height, 'seed': seed, 'environment': plan.beats[0].environment,
-        'characters': [{'id': m.id, 'color': m.color, 'position': (positions[m.id], 0.0, 0.0)}
+        'prop': plan.prop,
+        # Hovers between two characters; in front of the middle one otherwise.
+        'prop_position': (0.0, 1.2, 0.45) if len(plan.cast) == 2 else (0.0, 0.8, 0.9),
+        'prop_open_ms': next((s.start_ms for b, s in zip(plan.beats, audio.segments)
+                              if b.action == 'open'), None),
+        'characters': [{'id': m.id, 'color': m.color, 'voice': m.voice, 'position': (positions[m.id], 0.0, 0.0)}
                        for m in plan.cast],
         'shots': shots, 'beats': beats,
     }).model_dump()
