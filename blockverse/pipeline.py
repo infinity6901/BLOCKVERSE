@@ -114,7 +114,8 @@ def check_tools(args):
             raise FileNotFoundError(f'Required executable not found: {tool}')
     for model in [args.voice_model] + [item.split('=', 1)[-1] for item in args.voice]:
         if model and not Path(model).is_file():
-            raise FileNotFoundError(model)
+            raise FileNotFoundError(f'Voice model not found: {Path(model).resolve()} '
+                                    '(download it with python -m piper.download_voices)')
 
 def run_idea(args):
     """Typed idea -> director -> cast-and-beats pipeline."""
