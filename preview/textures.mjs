@@ -23,6 +23,38 @@ export function noiseTexture(seed = 1, depth = 45, repeatX = 1, repeatY = 1) {
   return t;
 }
 
+/** Coloured 16x16 ground textures: a few shades plus scattered details. */
+export function blockTexture(kind, repeatX = 1, repeatY = 1) {
+  const [shades, detail, chance] = {
+    grass: [[[82, 153, 77], [78, 147, 74], [87, 159, 80]], [112, 178, 88], 14],
+    dirt: [[[134, 105, 74], [118, 91, 64], [146, 117, 84]], [168, 160, 148], 14],
+  }[kind];
+  const pixels = new Uint8Array(16 * 16 * 4);
+  let state = kind.length * 977;
+  // High bits: the low bits of this generator form visible stripes.
+  const next = () => (state = (state * 48271) % 2147483647) >> 12;
+  for (let i = 0; i < 256; i++) pixels.set([...shades[next() % shades.length], 255], i * 4);
+  for (let i = 0; i < 256 / chance; i++) {
+    const at = next() % 240;
+    pixels.set([...detail, 255], at * 4);
+    if (kind === 'grass') pixels.set([...detail, 255], (at + 16) * 4); // short tufts
+  }
+  const t = texture(16, pixels);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX, repeatY);
+  return t;
+}
+
+/** Greyscale knit pattern for clothes. */
+export function fabricTexture() {
+  const pixels = new Uint8Array(16 * 16 * 4);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const v = (x + (y >> 1)) % 3 === 0 ? 232 : y % 4 === 0 ? 244 : 255;
+    pixels.set([v, v, v, 255], (y * 16 + x) * 4);
+  }
+  return texture(16, pixels);
+}
+
 const INK = [32, 28, 30, 255], WHITE = [255, 255, 255, 255], LIP = [105, 35, 40, 255],
   TEAR = [50, 170, 255, 255];
 

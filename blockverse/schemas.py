@@ -8,6 +8,7 @@ ShotType = Literal['wide', 'medium', 'close_up']
 Action = Literal['idle', 'wave', 'jump', 'open']
 Prop = Literal['none', 'glowing_cube']
 Voice = Literal['male', 'female']
+Lighting = Literal['day', 'sunset', 'night']
 Environment = Literal['town_square']
 Id = Field(pattern=r'^[a-z0-9_-]{1,32}$')
 
@@ -36,6 +37,7 @@ class Beat(Contract):
 class ProductionPlan(Contract):
     title: str = Field(min_length=1, max_length=100)
     prop: Prop = 'none'
+    lighting: Lighting = 'day'
     cast: list[CastMember] = Field(min_length=1, max_length=3)
     beats: list[Beat] = Field(min_length=1, max_length=40)
 
@@ -108,6 +110,7 @@ class SceneManifest(Contract):
     height: int
     seed: int
     environment: Environment
+    lighting: Lighting
     prop: Prop
     prop_position: tuple[float, float, float]
     prop_open_ms: int | None

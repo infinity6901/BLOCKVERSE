@@ -34,7 +34,7 @@ A plan with a `cast` and `beats` is checked against `blockverse/schemas.py` and 
 python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/en_US-lessac-medium.onnx --voice mia=voices/other.onnx --output dist/dialogue.mp4
 ```
 
-Give characters their own voices with `--male-voice` and `--female-voice` (each cast member has a `voice`); `--voice mia=MODEL` overrides one speaker. `--voice-model` is the narrator and default. A plan with `"prop": "glowing_cube"` shows a cube that opens on a beat with `"action": "open"`.
+Give characters their own voices with `--male-voice` and `--female-voice` (each cast member has a `voice`); `--voice mia=MODEL` overrides one speaker. `--voice-model` is the narrator and default. `"lighting"` is `day`, `sunset` or `night`. A plan with `"prop": "glowing_cube"` shows a cube that opens on a beat with `"action": "open"`.
 
 ## From an idea
 

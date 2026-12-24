@@ -20,9 +20,10 @@ Rules:
 - action is usually idle. Use wave only to greet, jump only for excitement, at most twice each.
 - If the idea involves a glowing or magic cube, set prop to glowing_cube and use action open on
   the beat where it is opened. Otherwise prop is none.
+- lighting is day, sunset or night, whichever fits the mood of the idea.
 - Start wide, use medium for actions and close_up for reactions.
 Example:
-{"title":"The mystery box","prop":"glowing_cube","cast":[{"id":"sam","voice":"male"},{"id":"nia","voice":"female"}],"beats":[
+{"title":"The mystery box","prop":"glowing_cube","lighting":"sunset","cast":[{"id":"sam","voice":"male"},{"id":"nia","voice":"female"}],"beats":[
 {"shot_type":"wide","speaker":"narrator","line":"That box was not there yesterday.","emotion":"neutral","action":"idle","pause_after_ms":200},
 {"shot_type":"medium","speaker":"sam","line":"Finders keepers!","emotion":"happy","action":"jump","pause_after_ms":200},
 {"shot_type":"close_up","speaker":"nia","line":"Sam, it is humming.","emotion":"shocked","action":"idle","pause_after_ms":300},

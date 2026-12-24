@@ -98,6 +98,9 @@ def render(scene, output, *, duration, fps=30, width=720, height=1280, cues=(), 
                 browser = pw.chromium.launch(channel=browser_channel, args=flags)
                 page = browser.new_page()
                 page.on('pageerror', lambda err: errors.append(str(err)))
+                # three.js reports shader compile failures only on the console.
+                page.on('console', lambda msg: errors.append(msg.text[:400])
+                        if msg.type == 'error' and 'THREE.' in msg.text else None)
                 page.on('response', lambda res: errors.append(f'HTTP {res.status}: {res.url}')
                         if res.status >= 400 and not res.url.endswith('/favicon.ico') else None)
                 page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='load')

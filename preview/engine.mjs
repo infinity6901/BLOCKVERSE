@@ -2,14 +2,14 @@
 import * as T from './vendor/three.module.js';
 import {createActor, createWorld, createClouds, createGlowingCube, applyExpression} from './world.mjs';
 import {sampleManifest} from './manifest.mjs';
+import {createShadow} from './effects.mjs';
 import {sampleKeyframes, samplePerformance} from './keyframes.mjs';
 import {cueAt, drawCaption} from './overlay.mjs';
 import {chooseEncoder, encodeFrames} from './encoder.mjs';
 
 function manifestScene(cfg, scene, camera) {
-  scene.background = new T.Color(0x8ed8fa);
-  createWorld(scene);
-  const drift = createClouds(scene);
+  createWorld(scene, cfg.lighting);
+  const drift = createClouds(scene, cfg.lighting);
   const cube = cfg.prop === 'glowing_cube' ? createGlowingCube(scene) : null;
   const hair = [0x4a2f1d, 0x1d1a1a, 0xc98a2e];
   const rigs = cfg.characters.map((c, i) => {
@@ -17,6 +17,7 @@ function manifestScene(cfg, scene, camera) {
     scene.add(rig);
     return rig;
   });
+  const shadows = rigs.map(() => createShadow(scene, .75));
   return ms => {
     const state = sampleManifest(cfg, ms);
     state.characters.forEach((c, i) => {
@@ -27,6 +28,7 @@ function manifestScene(cfg, scene, camera) {
       rig.userData.head.rotation.y = c.headYaw;
       applyExpression(rig, c.expression, c.mouth, c.blink);
       rig.userData.arm.rotation.z = c.wave;
+      shadows[i](c.position[0], c.position[2], c.position[1]);
     });
     drift(ms);
     cube?.(ms, cfg.prop_open_ms, cfg.prop_position);

@@ -1,6 +1,7 @@
 {
   "title": "The glowing cube",
   "prop": "glowing_cube",
+  "lighting": "sunset",
   "cast": [
     {"id": "alex", "color": "#287bb8", "voice": "male"},
     {"id": "mia", "color": "#c2413b", "voice": "female"}

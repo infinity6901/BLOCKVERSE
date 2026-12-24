@@ -56,7 +56,7 @@ def compile_scene(plan, audio, envelopes, *, fps=30, width=720, height=1280, see
     return SceneManifest.model_validate({
         'version': '2.0', 'duration_ms': audio.duration_ms, 'fps': fps, 'width': width,
         'height': height, 'seed': seed, 'environment': plan.beats[0].environment,
-        'prop': plan.prop,
+        'prop': plan.prop, 'lighting': plan.lighting,
         # Hovers between two characters; in front of the middle one otherwise.
         'prop_position': (0.0, 1.2, 0.45) if len(plan.cast) == 2 else (0.0, 0.8, 0.9),
         'prop_open_ms': next((s.start_ms for b, s in zip(plan.beats, audio.segments)
