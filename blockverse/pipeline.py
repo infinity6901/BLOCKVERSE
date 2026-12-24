@@ -7,22 +7,8 @@ from .audio import synthesize, mix, envelope
 import shutil
 import subprocess
 import tempfile
-import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-
-def plan(idea, duration, model, endpoint):
-    prompt = ("Create a short animated story. Return only JSON with title, narration and "
-              "caption and scenes. Return a JSON object with keys title, narration, caption, scenes. Each scene has start, end, action (walk, idle, wave, run), expression, camera (wide or closeup). Cover the entire duration with contiguous scenes. Narration should fit the requested duration. "
-              "Use no unsupported characters or scene instructions. "
-              f"Duration: {duration} seconds. Idea: {idea}")
-    payload = json.dumps({"model": model, "prompt": prompt, "stream": False,
-                          "format": "json"}).encode()
-    req = urllib.request.Request(endpoint.rstrip('/') + '/api/generate', data=payload,
-                                 headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=180) as response:
-        data = json.loads(response.read())['response']
-    return validate_plan(json.loads(data))
 
 def validate_plan(value):
     if not isinstance(value, dict):
@@ -122,7 +108,33 @@ def write_subtitles(text, duration, path):
         lines.append(f'{i+1}\n{srt_time(start)} --> {srt_time(end)}\n{safe}\n')
     path.write_text('\n'.join(lines), encoding='utf-8')
 
-def run_plan(plan_data, args):
+def check_tools(args):
+    for tool in (args.piper, 'ffmpeg', 'ffprobe'):
+        if shutil.which(tool) is None:
+            raise FileNotFoundError(f'Required executable not found: {tool}')
+    for model in [args.voice_model] + [item.split('=', 1)[-1] for item in args.voice]:
+        if model and not Path(model).is_file():
+            raise FileNotFoundError(model)
+
+def run_idea(args):
+    """Typed idea -> director -> cast-and-beats pipeline."""
+    from .director import direct
+    if not args.dry_run:
+        if not args.voice_model:
+            raise ValueError('--voice-model is required (Piper ONNX model)')
+        check_tools(args)  # fail before spending time on the model
+    saved = Path(args.output).resolve().with_suffix('.plan.json')
+
+    def ask(feedback=None):
+        plan_data = direct(args.idea, args.duration, args.model, args.ollama, feedback=feedback)
+        if not args.dry_run:
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            saved.write_text(json.dumps(plan_data, indent=2), encoding='utf-8')
+        return plan_data
+
+    return run_plan(ask(), args, revise=ask)
+
+def run_plan(plan_data, args, revise=None):
     """Cast-and-beats plan: the measured audio sets the duration."""
     from .compiler import compile_scene
     from .schemas import ProductionPlan
@@ -130,24 +142,37 @@ def run_plan(plan_data, args):
     if args.dry_run:
         print(parsed.model_dump_json(indent=2))
         return
-    speakers = {beat.speaker for beat in parsed.beats}
-    overrides = dict(item.split('=', 1) for item in args.voice if '=' in item)
-    if len(overrides) != len(args.voice) or set(overrides) - speakers:
-        raise ValueError('--voice must be SPEAKER=MODEL for a speaker in the plan')
-    voices = {speaker: overrides.get(speaker, args.voice_model) for speaker in speakers}
-    if not all(voices.values()):
-        raise ValueError('--voice-model, or --voice for every speaker, is required')
-    for tool in (args.piper, 'ffmpeg', 'ffprobe'):
-        if shutil.which(tool) is None:
-            raise FileNotFoundError(f'Required executable not found: {tool}')
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     from scripts.render_test_short import render
+    overrides = dict(item.split('=', 1) for item in args.voice if '=' in item)
+    if len(overrides) != len(args.voice):
+        raise ValueError('--voice must be SPEAKER=MODEL')
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        segments = [{'text': b.line, 'speaker': b.speaker, 'pause_after_ms': b.pause_after_ms}
-                    for b in parsed.beats]
-        audio = synthesize(segments, tmp/'segments', args.piper, voices)
+        for rewrite in range(3):
+            speakers = {beat.speaker for beat in parsed.beats}
+            if revise is None and set(overrides) - speakers:
+                raise ValueError('--voice names a speaker that is not in the plan')
+            voices = {speaker: overrides.get(speaker, args.voice_model) for speaker in speakers}
+            if not all(voices.values()):
+                raise ValueError('--voice-model, or --voice for every speaker, is required')
+            check_tools(args)
+            segments = [{'text': b.line.strip(), 'speaker': b.speaker, 'pause_after_ms': b.pause_after_ms}
+                        for b in parsed.beats]
+            audio = synthesize(segments, tmp/'segments', args.piper, voices)
+            seconds = audio['duration_ms'] / 1000
+            if revise is None or abs(seconds - args.duration) <= args.duration * 0.1:
+                break
+            if rewrite == 2:
+                print(f'Warning: speech lasts {seconds:.1f}s, requested {args.duration}s')
+                break
+            change = 'shorter' if seconds > args.duration else 'longer'
+            plan_data = revise(f'Your last script was spoken in {seconds:.1f} seconds with '
+                               f'{sum(len(b.line.split()) for b in parsed.beats)} words. Write it {change}.')
+            parsed = ProductionPlan.model_validate(plan_data)
+        if audio['duration_ms'] > 60_000:
+            raise ValueError(f'Speech lasts {seconds:.1f}s; the limit is 60s')
         scene = compile_scene(plan_data, audio,
                               [envelope(s['path'], args.fps) for s in audio['segments']], fps=args.fps)
         voice = tmp/'voice.wav'
@@ -167,10 +192,11 @@ def run(args):
         data = json.loads(Path(args.plan).read_text(encoding='utf-8'))
         if isinstance(data, dict) and 'beats' in data:
             return run_plan(data, args)
+    else:
+        return run_idea(args)
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    production = (validate_plan(json.loads(Path(args.plan).read_text(encoding='utf-8')))
-                  if args.plan else plan(args.idea, args.duration, args.model, args.ollama))
+    production = validate_plan(data)
     scenes = validate_scenes(production['scenes'], args.duration) if 'scenes' in production else None
     if args.dry_run:
         print(json.dumps(production, ensure_ascii=False, indent=2))
@@ -216,12 +242,13 @@ def run(args):
 def main():
     p=argparse.ArgumentParser(description='Generate a narrated BLOCKVERSE short locally')
     p.add_argument('idea', nargs='?', default='')
+    p.add_argument('--idea', dest='idea_option', help='same as the positional idea')
     p.add_argument('--plan', help='Offline production plan JSON instead of Ollama')
     p.add_argument('--scene', default=str(ROOT/'examples/cinematic_escape.json'),
                    help='Existing visual scene template (not yet generated from the story)')
     p.add_argument('--duration', type=int, default=12)
     p.add_argument('--fps', type=int, default=30)
-    p.add_argument('--model', default='llama3.2')
+    p.add_argument('--model', default='qwen2.5:3b')
     p.add_argument('--ollama', default='http://127.0.0.1:11434')
     p.add_argument('--piper', default='piper')
     p.add_argument('--voice-model')
@@ -230,6 +257,7 @@ def main():
     p.add_argument('--output', default='dist/short.mp4')
     p.add_argument('--dry-run', action='store_true')
     args=p.parse_args()
+    args.idea = args.idea_option or args.idea
     if not args.plan and not args.idea:
         p.error('provide an idea or --plan')
     try:

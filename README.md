@@ -36,6 +36,16 @@ python -m blockverse generate --plan examples/dialogue_plan.json --voice-model v
 
 `--voice` is optional and overrides the voice for one speaker.
 
+## From an idea
+
+With [Ollama](https://ollama.com) running and `ollama pull qwen2.5:3b` done:
+
+```sh
+python -m blockverse generate --idea "Two friends find a glowing cube" --duration 20 --voice-model voices/en_US-lessac-medium.onnx --output dist/idea.mp4
+```
+
+The plan is saved as `dist/idea.plan.json`; edit it and rerun with `--plan`.
+
 ## Implemented
 
 - SceneScript validation and example.
@@ -45,6 +55,6 @@ python -m blockverse generate --plan examples/dialogue_plan.json --voice-model v
 
 ## Planned
 
-Sculta GLB assets, camera scripting, Ollama, local TTS and FFmpeg encoding. This is a 3D preview prototype, not a finished AI video generator. The dependency download is version-pinned but not checksum-verified yet. Browser rendering still needs end-to-end verification.
+GLB assets, more environments and actions, music and SFX. This is an early prototype. The dependency download is version-pinned but not checksum-verified yet. Browser rendering still needs end-to-end verification.
 
 See docs/ROADMAP.md.
