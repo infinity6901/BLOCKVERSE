@@ -5,3 +5,4 @@ output/
 .env
 preview/vendor/*.js
 preview/vendor/package.json
+dist
