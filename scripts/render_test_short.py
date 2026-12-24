@@ -1,22 +1,39 @@
-"""Deterministic headless Three.js short; requires Playwright Chromium and FFmpeg."""
-import argparse, json, pathlib, subprocess, tempfile, threading
+"""Deterministic headless render: WebGL + WebCodecs in Chrome, muxed (not re-encoded) by FFmpeg."""
+import argparse, json, os, pathlib, platform, subprocess, tempfile, threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HTML = "<!doctype html><meta charset=\"utf-8\"><script type=\"module\">\nPromise.all([import('/preview/vendor/three.module.js'),import('/preview/world.mjs'),import('/preview/keyframes.mjs')]).then(([T,{createActor,applyExpression},{sampleKeyframes:sample,samplePerformance}])=>{\nconst cfg=JSON.parse(document.getElementById('scene-data').textContent);\nconst scene=new T.Scene();scene.background=new T.Color(0x17233b);\nscene.add(new T.HemisphereLight(0xffffff,0x405070,2));\nconst sun=new T.DirectionalLight(0xffffff,3);sun.position.set(3,8,5);scene.add(sun);\nfor(const p of cfg.platforms){const m=new T.Mesh(new T.BoxGeometry(...p.size),new T.MeshStandardMaterial({color:p.color}));m.position.set(...p.position);scene.add(m);}\nconst actors=cfg.actors.map(a=>{const m=createActor();scene.add(m);return [a,m];});\nconst camera=new T.PerspectiveCamera(38,720/1280,.1,100);\nconst renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(720,1280);document.body.style.margin='0';document.body.appendChild(renderer.domElement);\nwindow.renderFrame=t=>{for(const [a,m] of actors){const v=sample(a.keys,t);m.position.set(...v.position);const perf=samplePerformance(a.actions,t);m.position.y+=(v.jump||0)+perf.bounce;applyExpression(m,perf.expression);m.userData.arm.rotation.z=perf.wave;m.userData.leftLeg.rotation.x=perf.stride;m.userData.rightLeg.rotation.x=-perf.stride;}const v=sample(cfg.camera.keys,t);camera.position.set(...v.position);camera.lookAt(...v.target);renderer.render(scene,camera);};window.renderFrame(0);window.ready=true;\n}).catch(e=>{window.renderError=String(e);console.error(e);});\n</script><script id=\"scene-data\" type=\"application/json\">SCENE_DATA</script>"
+PAGE = b'<!doctype html><meta charset="utf-8"><script type="module" src="/preview/engine.mjs"></script>'
 
 class RenderHandler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.mjs': 'text/javascript', '.js': 'text/javascript'}
+
+    def reply(self, data, kind):
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
-        if self.path.split('?')[0] == '/':
-            data = HTML.replace('SCENE_DATA', json.dumps(self.server.scene).replace('<', '\\u003c')).encode('utf-8')
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+        path = self.path.split('?')[0]
+        if path == '/':
+            self.reply(PAGE, 'text/html; charset=utf-8')
+        elif path == '/job.json':
+            self.reply(json.dumps(self.server.job).encode('utf-8'), 'application/json')
         else:
             super().do_GET()
+
+    def do_POST(self):
+        if self.path != '/video':
+            self.send_error(404)
+            return
+        self.server.video.write_bytes(self.rfile.read(int(self.headers['Content-Length'])))
+        self.reply(b'ok', 'text/plain')
+
+    def log_message(self, *args):
+        pass
 
 def validate_scene(scene):
     def keys(value, name, camera=False):
@@ -51,43 +68,85 @@ def validate_scene(scene):
         raise ValueError('platforms must be a list')
     return scene
 
-def main():
+def render(scene, output, *, duration, fps=30, width=720, height=1280, cues=(), audio=None,
+           browser_channel=None, allow_software=None):
+    """Encode each frame once in the browser, then mux (with audio if given)."""
     from playwright.sync_api import sync_playwright
-    p=argparse.ArgumentParser();p.add_argument('--scene',default='examples/cinematic_escape.json');p.add_argument('--output',default='dist/blockverse-test-001.mp4');p.add_argument('--fps',type=int,default=24);p.add_argument('--duration',type=int,default=12);a=p.parse_args()
-    if not 1<=a.fps<=60 or not 1<=a.duration<=60: p.error('fps and duration must be 1..60')
-    scene=validate_scene(json.loads((ROOT/a.scene).read_text(encoding='utf-8')))
-    out=(ROOT/a.output).resolve();out.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        handler=partial(RenderHandler,directory=str(ROOT))
-        server=ThreadingHTTPServer(('127.0.0.1',0),handler)
-        server.scene=scene
-        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    browser_channel = browser_channel or os.environ.get('BLOCKVERSE_BROWSER', 'chrome')
+    if allow_software is None:
+        allow_software = os.environ.get('BLOCKVERSE_ALLOW_SOFTWARE') == '1'
+    frames = round(duration * fps)
+    out = pathlib.Path(output).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    flags = ['--enable-gpu', '--force_high_performance_gpu']
+    if allow_software:
+        flags = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox']
+    elif platform.system() == 'Windows':
+        flags.append('--use-angle=d3d11')
+    # The temporary directory sits beside the output so the final rename is atomic.
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        tmp = pathlib.Path(tmp)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(RenderHandler, directory=str(ROOT)))
+        server.job = {'scene': scene, 'cues': list(cues), 'width': width, 'height': height,
+                      'fps': fps, 'frames': frames, 'allowSoftware': allow_software}
+        server.video = tmp / 'video.h264'
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        errors = []
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--enable-unsafe-swiftshader','--no-sandbox'])
-                page=browser.new_page(viewport={'width':720,'height':1280},device_scale_factor=1)
-                page.on('console',lambda msg: print(f'Browser {msg.type}: {msg.text}') if msg.type in ('warning','error') else None)
-                page.on('pageerror',lambda err: print(f'Browser page error: {err}'))
-                page.on('response',lambda res: print(f'HTTP {res.status}: {res.url}') if res.status>=400 else None)
-                response=page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='load')
-                if response is None or not response.ok: raise RuntimeError(f'Render page failed: {response}')
+                browser = pw.chromium.launch(channel=browser_channel, args=flags)
+                page = browser.new_page()
+                page.on('pageerror', lambda err: errors.append(str(err)))
+                page.on('response', lambda res: errors.append(f'HTTP {res.status}: {res.url}')
+                        if res.status >= 400 and not res.url.endswith('/favicon.ico') else None)
+                page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='load')
                 try:
-                    page.wait_for_function('window.ready === true || Boolean(window.renderError)',timeout=30000)
+                    page.wait_for_function('window.ready === true || Boolean(window.renderError)', timeout=30000)
                 except Exception as exc:
-                    raise RuntimeError(f'Render initialization timeout; WebGL={page.evaluate("Boolean(window.WebGLRenderingContext)")}; canvas={page.locator("canvas").count()}') from exc
-                error=page.evaluate('window.renderError || null')
-                if error: raise RuntimeError(f'Render initialization failed: {error}')
-                canvas=page.locator('canvas')
-                for i in range(a.fps*a.duration):
-                    page.evaluate('(t)=>window.renderFrame(t)',i/a.fps)
-                    canvas.screenshot(path=f'{tmp}/{i:05d}.png',animations='disabled')
+                    raise RuntimeError(f'Render initialization timeout; {errors}') from exc
+                error = page.evaluate('window.renderError || null')
+                if error:
+                    raise RuntimeError(f'Render initialization failed: {error}')
+                used = page.evaluate('() => window.encodeVideo()')
                 browser.close()
         finally:
-            server.shutdown();server.server_close();thread.join()
-        subprocess.run(['ffmpeg','-y','-loglevel','error','-framerate',str(a.fps),'-i',f'{tmp}/%05d.png','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(out)],check=True)
-    meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0','-show_entries','stream=width,height,nb_read_frames,duration','-of','json',str(out)]))['streams'][0]
-    assert (meta['width'],meta['height'])==(720,1280),meta
-    assert int(meta['nb_read_frames'])==a.fps*a.duration,meta
-    assert abs(float(meta['duration'])-a.duration)<.05,meta
-    print(json.dumps(meta,indent=2))
-if __name__=='__main__':main()
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        if errors:
+            raise RuntimeError(f'Render page errors: {errors}')
+        staged = tmp / 'finished.mp4'
+        command = ['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps), '-f', 'h264', '-i', str(server.video)]
+        if audio:
+            command += ['-i', str(pathlib.Path(audio).resolve()), '-map', '0:v:0', '-map', '1:a:0',
+                        '-c:a', 'aac', '-af', 'apad', '-t', str(duration)]
+        # Raw H.264 carries no timestamps, so assign them from the frame index.
+        command += ['-c:v', 'copy', '-bsf:v', f'setts=ts=N/({fps}*TB):duration=1/({fps}*TB)', '-movflags', '+faststart', str(staged)]
+        subprocess.run(command, check=True)
+        meta = json.loads(subprocess.check_output(
+            ['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries',
+             'stream=width,height,nb_read_frames,duration', '-of', 'json', str(staged)]))['streams'][0]
+        if ((meta['width'], meta['height'], int(meta['nb_read_frames'])) != (width, height, frames)
+                or abs(float(meta['duration']) - frames / fps) > .05):
+            raise RuntimeError(f'Unexpected video stream: {meta}')
+        os.replace(staged, out)
+    return dict(meta, **used)
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--scene', default='examples/cinematic_escape.json')
+    p.add_argument('--output', default='dist/blockverse-test-001.mp4')
+    p.add_argument('--fps', type=int, default=30)
+    p.add_argument('--duration', type=int, default=12)
+    p.add_argument('--browser', help='Playwright channel (default: chrome)')
+    p.add_argument('--allow-software', action='store_true', default=None, help='permit CPU rendering and encoding')
+    a = p.parse_args()
+    if not 1 <= a.fps <= 60 or not 1 <= a.duration <= 60:
+        p.error('fps and duration must be 1..60')
+    scene = validate_scene(json.loads((ROOT / a.scene).read_text(encoding='utf-8')))
+    print(json.dumps(render(scene, ROOT / a.output, duration=a.duration, fps=a.fps,
+                            browser_channel=a.browser, allow_software=a.allow_software), indent=2))
+
+if __name__ == '__main__':
+    main()

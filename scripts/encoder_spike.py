@@ -189,7 +189,7 @@ def mux(video, fps):
         return None
     mp4 = video.with_suffix('.mp4')
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps), '-f', 'h264',
-                    '-i', str(video), '-c:v', 'copy', '-movflags', '+faststart', str(mp4)], check=True)
+                    '-i', str(video), '-c:v', 'copy', '-bsf:v', f'setts=ts=N/({fps}*TB):duration=1/({fps}*TB)', '-movflags', '+faststart', str(mp4)], check=True)
     count = subprocess.check_output(
         ['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries',
          'stream=nb_read_frames', '-of', 'csv=p=0', str(mp4)], text=True)
