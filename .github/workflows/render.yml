@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  BLOCKVERSE_ALLOW_SOFTWARE: '1'
 concurrency:
   group: render-${{ github.ref }}
   cancel-in-progress: true

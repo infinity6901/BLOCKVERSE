@@ -5,10 +5,13 @@ on:
     paths:
       - 'blockverse/pipeline.py'
       - 'scripts/render_test_short.py'
+      - 'preview/**'
       - 'examples/acceptance_plan.json'
       - '.github/workflows/production-acceptance.yml'
 permissions:
   contents: read
+env:
+  BLOCKVERSE_ALLOW_SOFTWARE: '1'
 jobs:
   short:
     runs-on: ubuntu-24.04

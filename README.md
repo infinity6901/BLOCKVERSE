@@ -16,6 +16,16 @@ node --test tests/timeline.test.mjs
 
 Open http://127.0.0.1:8000/preview/. The dependency download needs internet once; the downloaded modules can then be used offline.
 
+## Rendering
+
+Needs Google Chrome, FFmpeg/ffprobe and `pip install -r scripts/render-requirements.txt`.
+
+```sh
+python scripts/render_test_short.py --duration 6 --output dist/test.mp4
+```
+
+Frames are encoded once with WebCodecs and muxed without re-encoding. Hardware WebGL and H.264 are required unless you pass `--allow-software` (or set `BLOCKVERSE_ALLOW_SOFTWARE=1`).
+
 ## Implemented
 
 - SceneScript validation and example.
