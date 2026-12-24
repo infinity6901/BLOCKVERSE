@@ -1,9 +1,60 @@
 /** Deterministic render runtime: every frame is a pure function of its time in ms. */
 import * as T from './vendor/three.module.js';
-import {createActor, applyExpression} from './world.mjs';
+import {createActor, createWorld, applyExpression} from './world.mjs';
+import {sampleManifest} from './manifest.mjs';
 import {sampleKeyframes, samplePerformance} from './keyframes.mjs';
 import {cueAt, drawCaption} from './overlay.mjs';
 import {chooseEncoder, encodeFrames} from './encoder.mjs';
+
+function manifestScene(cfg, scene, camera) {
+  scene.background = new T.Color(0x8ed8fa);
+  createWorld(scene);
+  const rigs = cfg.characters.map(c => { const rig = createActor(c.color); scene.add(rig); return rig; });
+  return ms => {
+    const state = sampleManifest(cfg, ms);
+    state.characters.forEach((c, i) => {
+      const rig = rigs[i];
+      rig.position.set(...c.position);
+      rig.position.y += c.breathe;
+      applyExpression(rig, c.expression);
+      if (c.blink) rig.userData.eyes.forEach(eye => { eye.scale.y = .15; });
+      rig.userData.mouth.scale.y = [1, 2.2, 3.8][c.mouth];
+      rig.userData.arm.rotation.z = c.wave;
+    });
+    camera.position.set(...state.camera.position);
+    camera.lookAt(...state.camera.target);
+  };
+}
+
+function keyframeScene(cfg, scene, camera) {
+  scene.background = new T.Color(0x17233b);
+  scene.add(new T.HemisphereLight(0xffffff, 0x405070, 2));
+  const sun = new T.DirectionalLight(0xffffff, 3);
+  sun.position.set(3, 8, 5);
+  scene.add(sun);
+  for (const p of cfg.platforms) {
+    const mesh = new T.Mesh(new T.BoxGeometry(...p.size), new T.MeshStandardMaterial({color: p.color}));
+    mesh.position.set(...p.position);
+    scene.add(mesh);
+  }
+  const actors = cfg.actors.map(spec => { const rig = createActor(); scene.add(rig); return [spec, rig]; });
+  return ms => {
+    const t = ms / 1000;
+    for (const [spec, rig] of actors) {
+      const key = sampleKeyframes(spec.keys, t);
+      const performance = samplePerformance(spec.actions, t);
+      rig.position.set(...key.position);
+      rig.position.y += (key.jump || 0) + performance.bounce;
+      applyExpression(rig, performance.expression);
+      rig.userData.arm.rotation.z = performance.wave;
+      rig.userData.leftLeg.rotation.x = performance.stride;
+      rig.userData.rightLeg.rotation.x = -performance.stride;
+    }
+    const view = sampleKeyframes(cfg.camera.keys, t);
+    camera.position.set(...view.position);
+    camera.lookAt(...view.target);
+  };
+}
 
 async function start() {
   const job = await (await fetch('/job.json')).json();
@@ -19,18 +70,8 @@ async function start() {
     throw new Error(`WebGL is running in software (${gpu}); use --allow-software to permit this`);
 
   const scene = new T.Scene();
-  scene.background = new T.Color(0x17233b);
-  scene.add(new T.HemisphereLight(0xffffff, 0x405070, 2));
-  const sun = new T.DirectionalLight(0xffffff, 3);
-  sun.position.set(3, 8, 5);
-  scene.add(sun);
-  for (const p of cfg.platforms) {
-    const mesh = new T.Mesh(new T.BoxGeometry(...p.size), new T.MeshStandardMaterial({color: p.color}));
-    mesh.position.set(...p.position);
-    scene.add(mesh);
-  }
-  const actors = cfg.actors.map(spec => { const rig = createActor(); scene.add(rig); return [spec, rig]; });
   const camera = new T.PerspectiveCamera(38, width / height, .1, 100);
+  const pose = cfg.version === '2.0' ? manifestScene(cfg, scene, camera) : keyframeScene(cfg, scene, camera);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -38,20 +79,7 @@ async function start() {
   const ctx = canvas.getContext('2d', {alpha: false});
 
   window.renderAtTime = ms => {
-    const t = ms / 1000;
-    for (const [spec, rig] of actors) {
-      const key = sampleKeyframes(spec.keys, t);
-      const performance = samplePerformance(spec.actions, t);
-      rig.position.set(...key.position);
-      rig.position.y += (key.jump || 0) + performance.bounce;
-      applyExpression(rig, performance.expression);
-      rig.userData.arm.rotation.z = performance.wave;
-      rig.userData.leftLeg.rotation.x = performance.stride;
-      rig.userData.rightLeg.rotation.x = -performance.stride;
-    }
-    const view = sampleKeyframes(cfg.camera.keys, t);
-    camera.position.set(...view.position);
-    camera.lookAt(...view.target);
+    pose(ms);
     renderer.render(scene, camera);
     ctx.drawImage(renderer.domElement, 0, 0);
     const cue = cueAt(cues, ms);

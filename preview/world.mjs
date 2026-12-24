@@ -1,12 +1,13 @@
 import * as THREE from './vendor/three.module.js';
 function box(w,h,d,color,x,y,z){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));mesh.position.set(x,y,z);return mesh;}
-export function createActor(){
+export function createActor(shirt=0x287bb8){
  const root=new THREE.Group();
- root.add(box(.8,.9,.4,0x287bb8,0,1.35,0));
+ root.add(box(.8,.9,.4,shirt,0,1.35,0));
  root.add(box(.65,.65,.5,0xe9b98d,0,2.1,0));
  const eyes=[];
  for(const x of [-.16,.16]){const eye=box(.10,.12,.04,0x202020,x,2.16,.26);root.add(eye);eyes.push(eye);}
  root.userData.eyes=eyes;
+ const mouth=box(.22,.04,.04,0x5a2a27,0,1.94,.26);root.add(mouth);root.userData.mouth=mouth;
  const arm=new THREE.Group();arm.position.set(.52,1.75,0);arm.add(box(.22,.8,.3,0xe9b98d,0,-.4,0));root.add(arm);
  root.add(box(.22,.8,.3,0xe9b98d,-.52,1.35,0));
  const leftLeg=new THREE.Group(),rightLeg=new THREE.Group();

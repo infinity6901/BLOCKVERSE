@@ -3,7 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from .audio import synthesize, mix
+from .audio import synthesize, mix, envelope
 import shutil
 import subprocess
 import tempfile
@@ -122,11 +122,51 @@ def write_subtitles(text, duration, path):
         lines.append(f'{i+1}\n{srt_time(start)} --> {srt_time(end)}\n{safe}\n')
     path.write_text('\n'.join(lines), encoding='utf-8')
 
+def run_plan(plan_data, args):
+    """Cast-and-beats plan: the measured audio sets the duration."""
+    from .compiler import compile_scene
+    from .schemas import ProductionPlan
+    parsed = ProductionPlan.model_validate(plan_data)
+    if args.dry_run:
+        print(parsed.model_dump_json(indent=2))
+        return
+    speakers = {beat.speaker for beat in parsed.beats}
+    overrides = dict(item.split('=', 1) for item in args.voice if '=' in item)
+    if len(overrides) != len(args.voice) or set(overrides) - speakers:
+        raise ValueError('--voice must be SPEAKER=MODEL for a speaker in the plan')
+    voices = {speaker: overrides.get(speaker, args.voice_model) for speaker in speakers}
+    if not all(voices.values()):
+        raise ValueError('--voice-model, or --voice for every speaker, is required')
+    for tool in (args.piper, 'ffmpeg', 'ffprobe'):
+        if shutil.which(tool) is None:
+            raise FileNotFoundError(f'Required executable not found: {tool}')
+    output = Path(args.output).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    from scripts.render_test_short import render
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        segments = [{'text': b.line, 'speaker': b.speaker, 'pause_after_ms': b.pause_after_ms}
+                    for b in parsed.beats]
+        audio = synthesize(segments, tmp/'segments', args.piper, voices)
+        scene = compile_scene(plan_data, audio,
+                              [envelope(s['path'], args.fps) for s in audio['segments']], fps=args.fps)
+        voice = tmp/'voice.wav'
+        mix(audio, voice)
+        result = render(scene, output, duration=scene['duration_ms']/1000, fps=args.fps,
+                        cues=caption_cues(audio), audio=voice)
+        write_audio_subtitles(audio, output.with_suffix('.srt'))
+        output.with_suffix('.scene.json').write_text(json.dumps(scene, indent=2), encoding='utf-8')
+    print(f"Finished: {output} (GPU: {result['gpu']}, encoder: {result['encoder']})")
+
 def run(args):
     if not 1 <= args.duration <= 60:
         raise ValueError('duration must be 1..60 seconds')
     if not 1 <= args.fps <= 60:
         raise ValueError('fps must be 1..60')
+    if args.plan:
+        data = json.loads(Path(args.plan).read_text(encoding='utf-8'))
+        if isinstance(data, dict) and 'beats' in data:
+            return run_plan(data, args)
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     production = (validate_plan(json.loads(Path(args.plan).read_text(encoding='utf-8')))
@@ -185,6 +225,8 @@ def main():
     p.add_argument('--ollama', default='http://127.0.0.1:11434')
     p.add_argument('--piper', default='piper')
     p.add_argument('--voice-model')
+    p.add_argument('--voice', action='append', default=[], metavar='SPEAKER=MODEL',
+                   help='voice for one speaker of a cast-and-beats plan (repeatable)')
     p.add_argument('--output', default='dist/short.mp4')
     p.add_argument('--dry-run', action='store_true')
     args=p.parse_args()

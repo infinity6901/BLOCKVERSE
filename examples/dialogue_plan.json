@@ -1,0 +1,13 @@
+{
+  "title": "The glowing cube",
+  "cast": [
+    {"id": "alex", "color": "#287bb8"},
+    {"id": "mia", "color": "#c2413b"}
+  ],
+  "beats": [
+    {"shot_type": "wide", "speaker": "narrator", "line": "Nobody dared to touch the glowing cube."},
+    {"shot_type": "medium", "speaker": "alex", "line": "I am going to touch it.", "emotion": "happy", "action": "wave"},
+    {"shot_type": "close_up", "speaker": "mia", "line": "Alex, please do not do that!", "emotion": "shocked", "action": "jump"},
+    {"shot_type": "close_up", "speaker": "alex", "line": "Too late.", "emotion": "sad", "pause_after_ms": 600}
+  ]
+}

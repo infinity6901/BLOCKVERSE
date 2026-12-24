@@ -6,6 +6,8 @@ on:
       - 'blockverse/pipeline.py'
       - 'scripts/render_test_short.py'
       - 'preview/**'
+      - 'blockverse/**'
+      - 'examples/dialogue_plan.json'
       - 'examples/acceptance_plan.json'
       - '.github/workflows/production-acceptance.yml'
 permissions:
@@ -40,6 +42,8 @@ jobs:
           curl -fLsS --retry 3 "$base/en_US-lessac-medium.onnx.json" -o voices/test.onnx.json
       - name: Produce narrated short
         run: python -m blockverse generate --plan examples/acceptance_plan.json --duration 6 --voice-model voices/test.onnx --output dist/acceptance.mp4
+      - name: Produce dialogue short from a cast-and-beats plan
+        run: python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/test.onnx --output dist/dialogue.mp4
       - name: Verify streams and duration
         run: |
           ffprobe -v error -show_entries stream=codec_type -show_entries format=duration -of json dist/acceptance.mp4 > dist/probe.json
@@ -56,4 +60,5 @@ jobs:
           path: |
             dist/acceptance.mp4
             dist/probe.json
+            dist/dialogue.mp4
           if-no-files-found: warn

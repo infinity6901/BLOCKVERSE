@@ -26,6 +26,16 @@ python scripts/render_test_short.py --duration 6 --output dist/test.mp4
 
 Frames are encoded once with WebCodecs and muxed without re-encoding. Hardware WebGL and H.264 are required unless you pass `--allow-software` (or set `BLOCKVERSE_ALLOW_SOFTWARE=1`).
 
+## Dialogue plans
+
+A plan with a `cast` and `beats` is checked against `blockverse/schemas.py` and compiled so each shot follows its measured line. See `examples/dialogue_plan.json`.
+
+```sh
+python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/en_US-lessac-medium.onnx --voice mia=voices/other.onnx --output dist/dialogue.mp4
+```
+
+`--voice` is optional and overrides the voice for one speaker.
+
 ## Implemented
 
 - SceneScript validation and example.

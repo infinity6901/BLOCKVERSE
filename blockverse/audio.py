@@ -1,6 +1,8 @@
 """Local speech synthesis and sample-accurate production timing."""
+import array
 import hashlib
 import json
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +14,24 @@ def wav_info(path):
         if frames <= 0 or rate <= 0:
             raise ValueError(f"Empty or invalid WAV: {path}")
         return frames, rate, w.getnchannels()
+
+def envelope(path, fps):
+    """Mouth shape per video frame (0 closed, 1 half, 2 open) from 16-bit WAV loudness."""
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2:
+            raise ValueError(f"Expected 16-bit PCM: {path}")
+        rate, channels = w.getframerate(), w.getnchannels()
+        samples = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder == "big":
+        samples.byteswap()
+    total = len(samples) // channels
+    levels = []
+    for i in range(-(-total * fps // rate)):
+        window = samples[i * rate // fps * channels:(i + 1) * rate // fps * channels]
+        levels.append((sum(v * v for v in window) / len(window)) ** 0.5 if window else 0)
+    peak = max(levels, default=0)
+    return [0 if level < max(peak * 0.1, 100) else 1 if level < peak * 0.5 else 2
+            for level in levels]
 
 def synthesize(segments, directory, piper, voices):
     """Synthesize each ordered segment and derive timestamps from actual WAV samples."""
