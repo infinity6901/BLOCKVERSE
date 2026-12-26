@@ -13,6 +13,12 @@ def main():
         from .pipeline import main as generate
         sys.argv.pop(1)
         return generate()
+    if len(sys.argv) > 1 and sys.argv[1] == 'doctor':
+        from .doctor import main as doctor
+        return doctor(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == 'benchmark':
+        from .benchmark import main as benchmark
+        return benchmark(sys.argv[2:])
     parser = argparse.ArgumentParser(prog='blockverse')
     commands = parser.add_subparsers(dest='command', required=True)
     check = commands.add_parser('validate')

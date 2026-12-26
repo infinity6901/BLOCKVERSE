@@ -15,6 +15,27 @@ def wav_info(path):
             raise ValueError(f"Empty or invalid WAV: {path}")
         return frames, rate, w.getnchannels()
 
+def trim_silence(path, keep_ms=40, threshold=200):
+    """Cut leading and trailing silence from a 16-bit WAV, keeping a short margin."""
+    with wave.open(str(path), "rb") as w:
+        params = w.getparams()
+        data = w.readframes(w.getnframes())
+    if params.sampwidth != 2:
+        return
+    samples = array.array("h", data)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    loud = [i for i, v in enumerate(samples) if abs(v) > threshold]
+    if not loud:
+        return
+    margin = params.framerate * keep_ms // 1000
+    first = max(0, loud[0] // params.nchannels - margin)
+    last = min(params.nframes, loud[-1] // params.nchannels + 1 + margin)
+    size = params.sampwidth * params.nchannels
+    with wave.open(str(path), "wb") as w:
+        w.setparams(params)
+        w.writeframes(data[first * size:last * size])
+
 def envelope(path, fps):
     """Mouth shape per video frame (0 closed, 1 half, 2 open) from 16-bit WAV loudness."""
     with wave.open(str(path), "rb") as w:
@@ -60,6 +81,7 @@ def synthesize(segments, directory, piper, voices):
                 subprocess.run([piper, "--model", str(model), "--output_file", str(temp)],
                                input=text, text=True, encoding="utf-8", check=True)
                 wav_info(temp)
+                trim_silence(temp)
                 temp.replace(wav)
             finally:
                 temp.unlink(missing_ok=True)

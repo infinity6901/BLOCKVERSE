@@ -49,6 +49,8 @@ jobs:
         run: python -m blockverse generate --plan examples/acceptance_plan.json --duration 6 --voice-model voices/test.onnx --output dist/acceptance.mp4
       - name: Produce dialogue short from a cast-and-beats plan
         run: python -m blockverse generate --plan examples/dialogue_plan.json --voice-model voices/test.onnx --male-voice voices/male.onnx --female-voice voices/female.onnx --output dist/dialogue.mp4
+      - name: Benchmark
+        run: python -m blockverse benchmark --voice-model voices/test.onnx
       - name: Verify streams and duration
         run: |
           ffprobe -v error -show_entries stream=codec_type -show_entries format=duration -of json dist/acceptance.mp4 > dist/probe.json
@@ -65,5 +67,6 @@ jobs:
           path: |
             dist/acceptance.mp4
             dist/probe.json
+            dist/benchmark.json
             dist/dialogue.mp4
           if-no-files-found: warn

@@ -102,7 +102,8 @@ async function start() {
     const video = await encodeFrames(canvas, config, frames, i => window.renderAtTime(i * 1000 / fps));
     const response = await fetch('/video', {method: 'POST', body: video});
     if (!response.ok) throw new Error('Video upload failed');
-    return {gpu, encoder: config.hardwareAcceleration, draw_calls: renderer.info.render.calls};
+    return {gpu, encoder: config.hardwareAcceleration, draw_calls: renderer.info.render.calls,
+            triangles: renderer.info.render.triangles};
   };
   window.ready = true;
 }

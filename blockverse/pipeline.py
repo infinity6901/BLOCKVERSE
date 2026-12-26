@@ -7,6 +7,7 @@ from .audio import synthesize, mix, envelope
 import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -120,6 +121,9 @@ def check_tools(args):
             raise FileNotFoundError(f'Voice model not found: {Path(model).resolve()} '
                                     '(download it with python -m piper.download_voices)')
 
+def add_time(timings, stage, start):
+    timings[stage] = round(timings.get(stage, 0) + time.perf_counter() - start, 2)
+
 def run_idea(args):
     """Typed idea -> director -> cast-and-beats pipeline."""
     from .director import direct
@@ -128,20 +132,25 @@ def run_idea(args):
             raise ValueError('--voice-model is required (Piper ONNX model)')
         check_tools(args)  # fail before spending time on the model
     saved = Path(args.output).resolve().with_suffix('.plan.json')
+    timings = {}
 
     def ask(feedback=None):
+        start = time.perf_counter()
         plan_data = direct(args.idea, args.duration, args.model, args.ollama, feedback=feedback)
+        add_time(timings, 'director', start)
         if not args.dry_run:
             saved.parent.mkdir(parents=True, exist_ok=True)
             saved.write_text(json.dumps(plan_data, indent=2), encoding='utf-8')
         return plan_data
 
-    return run_plan(ask(), args, revise=ask)
+    return run_plan(ask(), args, revise=ask, timings=timings)
 
-def run_plan(plan_data, args, revise=None):
+def run_plan(plan_data, args, revise=None, timings=None):
     """Cast-and-beats plan: the measured audio sets the duration."""
     from .compiler import compile_scene
     from .schemas import ProductionPlan
+    from .validation import validate_output
+    timings = {} if timings is None else timings
     parsed = ProductionPlan.model_validate(plan_data)
     if args.dry_run:
         print(parsed.model_dump_json(indent=2))
@@ -167,7 +176,9 @@ def run_plan(plan_data, args, revise=None):
             check_tools(args)
             segments = [{'text': b.line.strip(), 'speaker': b.speaker, 'pause_after_ms': b.pause_after_ms}
                         for b in parsed.beats]
+            start = time.perf_counter()
             audio = synthesize(segments, tmp/'segments', args.piper, voices)
+            add_time(timings, 'speech', start)
             seconds = audio['duration_ms'] / 1000
             if revise is None or abs(seconds - args.duration) <= args.duration * 0.1:
                 break
@@ -183,12 +194,21 @@ def run_plan(plan_data, args, revise=None):
         scene = compile_scene(plan_data, audio,
                               [envelope(s['path'], args.fps) for s in audio['segments']], fps=args.fps)
         voice = tmp/'voice.wav'
+        start = time.perf_counter()
         mix(audio, voice)
+        add_time(timings, 'mix', start)
+        start = time.perf_counter()
         result = render(scene, output, duration=scene['duration_ms']/1000, fps=args.fps,
                         cues=caption_cues(audio), audio=voice)
+        add_time(timings, 'render', start)
+        start = time.perf_counter()
+        for warning in validate_output(output, duration_ms=scene['duration_ms'], fps=args.fps):
+            print(f'Warning: {warning}')
+        add_time(timings, 'validate', start)
         write_audio_subtitles(audio, output.with_suffix('.srt'))
         output.with_suffix('.scene.json').write_text(json.dumps(scene, indent=2), encoding='utf-8')
     print(f"Finished: {output} (GPU: {result['gpu']}, encoder: {result['encoder']})")
+    return dict(result, timings=timings, video_seconds=scene['duration_ms'] / 1000)
 
 def run(args):
     if not 1 <= args.duration <= 60:
@@ -246,7 +266,7 @@ def run(args):
         write_audio_subtitles(audio, output.with_suffix('.srt'))
     print(f"Finished: {output} (GPU: {result['gpu']}, encoder: {result['encoder']})")
 
-def main():
+def build_parser():
     p=argparse.ArgumentParser(description='Generate a narrated BLOCKVERSE short locally')
     p.add_argument('idea', nargs='?', default='')
     p.add_argument('--idea', dest='idea_option', help='same as the positional idea')
@@ -265,6 +285,10 @@ def main():
                    help='voice for one speaker of a cast-and-beats plan (repeatable)')
     p.add_argument('--output', default='dist/short.mp4')
     p.add_argument('--dry-run', action='store_true')
+    return p
+
+def main():
+    p=build_parser()
     args=p.parse_args()
     args.idea = args.idea_option or args.idea
     if not args.plan and not args.idea:

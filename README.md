@@ -36,6 +36,15 @@ python -m blockverse generate --plan examples/dialogue_plan.json --voice-model v
 
 Give characters their own voices with `--male-voice` and `--female-voice` (each cast member has a `voice`); `--voice mia=MODEL` overrides one speaker. `--voice-model` is the narrator and default. `"lighting"` is `day`, `sunset` or `night`. A plan with `"prop": "glowing_cube"` shows a cube that opens on a beat with `"action": "open"`.
 
+## Check and benchmark
+
+```sh
+python -m blockverse doctor
+python -m blockverse benchmark --voice-model voices/en_US-lessac-medium.onnx
+```
+
+`doctor` renders one frame and reports anything missing. `benchmark` writes `dist/benchmark.json` with stage times and peak memory against the budget; add `--idea "..."` to include Ollama.
+
 ## From an idea
 
 With [Ollama](https://ollama.com) running and `ollama pull qwen2.5:3b` done:
